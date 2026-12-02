@@ -7,7 +7,7 @@
 
 :root {
     --heart: #e5484d;
-    --energy: #e8b931;
+    --warn: #e8b931;
     --xp: #5fb3d9;
     --meat: #d9774b;
     --empty: color-mix(in srgb, var(--vscode-foreground) 16%, transparent);
@@ -165,7 +165,7 @@ button {
 }
 
 .screen[data-claude="waiting"] .claude-status {
-    color: var(--energy);
+    color: var(--warn);
     opacity: 1;
     animation: blink 1.2s steps(2, jump-none) infinite;
 }
@@ -307,7 +307,7 @@ button {
     color: var(--vscode-descriptionForeground);
 }
 
-/* Segmented pixel meters, shared by XP, energy, and the reward milestones. */
+/* Segmented pixel meters, shared by XP and the egg bar. */
 .meter {
     display: flex;
     gap: 2px;
@@ -326,8 +326,6 @@ button {
 }
 
 .xp-meter { --meter: var(--xp); }
-.energy-meter { --meter: var(--energy); }
-.energy-meter span { height: 12px; }
 .reward-meter { margin-top: 8px; }
 .reward-meter span { height: 4px; }
 #egg-meter { --meter: var(--xp); }
@@ -514,7 +512,7 @@ button {
 }
 
 .item:not(:disabled) .badge {
-    color: var(--energy);
+    color: var(--warn);
 }
 
 /* Buying a potion is its own small button so a click on the tile never spends bits by surprise. */
@@ -621,7 +619,7 @@ button {
 }
 
 .waiting {
-    color: var(--energy);
+    color: var(--warn);
 }
 
 .history {
@@ -645,7 +643,7 @@ button {
     }
 }
 
-/* Floating reaction icons (hearts, meat, sweat), level-up text, and sparkles. */
+/* Floating reaction icons (hearts, meat), level-up text, and sparkles. */
 .fx {
     position: absolute;
     inset: 0;

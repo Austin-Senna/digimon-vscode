@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { creditClaudeEvent } from './claude/credit';
 import { ClaudeEvent } from './claude/events';
 import { EggOffer, GameState, GameEvent, GameUpdate, activeBuddy, buyPotion, chooseEgg, chooseGameBranch, crackEgg, drinkPotion, feedGame, recordGameActivity, releaseBuddy, reorderBuddies, setGameForm, switchBuddy, tickGame, createGame } from './model/game';
-import { ActivityKind, FoodKind, PetState } from './model/pet';
+import { ActivityKind, PetState } from './model/pet';
 import { Branch, Stage } from './model/species';
 import { GameStore } from './store';
 
@@ -51,8 +51,8 @@ export class PetController implements vscode.Disposable {
         this._apply(now => creditClaudeEvent(this._store.load(now), event, now));
     }
 
-    feed(food: FoodKind): void {
-        this._apply(now => feedGame(this._store.load(now), food));
+    feed(): void {
+        this._apply(now => feedGame(this._store.load(now)));
     }
 
     buyPotion(): void {

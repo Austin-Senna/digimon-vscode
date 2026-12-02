@@ -21,24 +21,13 @@
     const MOOD_ANIMATIONS = {
         sleeping: 'sleep',
         starving: 'sad',
-        exhausted: 'sad',
         hungry: 'idle',
         happy: 'idle',
     };
     // 8x8 pixel art, one character per pixel; '.' is transparent.
-    const FOOD_ART = {
-        meat: {
-            palette: { r: '#c8553d', d: '#8f3a2a', w: '#f2efe6' },
-            rows: ['...rrrr.', '..rrrrrr', '.rrrrrrd', '.rrrrrdd', '..rrrdd.', '.ww.dd..', 'www.....', '.w......'],
-        },
-        vitamin: {
-            palette: { k: '#9aa0a6', g: '#6fb7e0', y: '#e8b931' },
-            rows: ['...kk...', '...kk...', '..gggg..', '.gggggg.', '.gyyyyg.', '.gyyyyg.', '.gggggg.', '..gggg..'],
-        },
-        sirloin: {
-            palette: { r: '#b5473a', d: '#7d2f27', w: '#f0d5c8' },
-            rows: ['........', '.rrrrr..', 'rrwrrrr.', 'rrrrwrrd', 'rwrrrrrd', '.rrrrrd.', '..dddd..', '........'],
-        },
+    const MEAT_ART = {
+        palette: { r: '#c8553d', d: '#8f3a2a', w: '#f2efe6' },
+        rows: ['...rrrr.', '..rrrrrr', '.rrrrrrd', '.rrrrrdd', '..rrrdd.', '.ww.dd..', 'www.....', '.w......'],
     };
     const POTION_ART = {
         palette: { k: '#9aa0a6', g: '#d8e6f0', p: '#a970e0', l: '#d2b0f5' },
@@ -53,10 +42,9 @@
     const BUDDY_TYPE = 'application/x-digimon-buddy';
     // Reactions float up from the pet as small pixel icons.
     const HEART_ART = { palette: { r: '#e5484d' }, rows: ['.rr.rr.', 'rrrrrrr', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...'] };
-    const SWEAT_ART = { palette: { b: '#7fb2e5', w: '#e6f3ff' }, rows: ['..b..', '..b..', '.bbb.', 'bbwbb', 'bbbbb', '.bbb.'] };
     const MOOD_REACTION_EVERY_MS = 14000;
     const HEARTS = 4;
-    const SEGMENTS = { 'xp-meter': 24, energy: 8, 'egg-meter': 20 };
+    const SEGMENTS = { 'xp-meter': 24, 'egg-meter': 20 };
     const FRAME_MS = 500;
     const TRANSIENT_MS = 2000;
     const SIZE_PX = 64;
@@ -114,7 +102,7 @@
         event.dataTransfer.effectAllowed = 'move';
     });
 
-    // Drop food or a potion on the screen to use it, exactly like clicking it.
+    // Drop meat or a potion on the screen to use it, exactly like clicking it.
     screen.addEventListener('dragover', event => {
         if (event.dataTransfer.types.includes(ITEM_TYPE)) {
             event.preventDefault();
@@ -216,15 +204,13 @@
         }
     });
 
-    // Every so often, a hungry or worn-out pet says so.
+    // Every so often, a hungry pet says so.
     setInterval(() => {
         if (!current || current.isEgg || current.mood === 'sleeping' || sceneRunning) {
             return;
         }
         if (current.mood === 'starving' || current.mood === 'hungry') {
-            floatIcons(FOOD_ART.meat, 1);
-        } else if (current.mood === 'exhausted' || current.energy <= 0.2) {
-            floatIcons(SWEAT_ART, 1);
+            floatIcons(MEAT_ART, 1);
         }
     }, MOOD_REACTION_EVERY_MS);
 
@@ -315,42 +301,33 @@
         if (item.potion) {
             vscode.postMessage({ type: 'drinkPotion' });
         } else {
-            vscode.postMessage({ type: 'feed', food: item.food });
+            vscode.postMessage({ type: 'feed' });
         }
     }
 
-    /** Foods are bought as they are eaten; potions are stocked first, then drunk. Rebuilt only when the set changes. */
+    /** Meat is bought as it is eaten; potions are stocked first, then drunk. The two tiles are built once. */
     function renderItems(state) {
         const grid = $('items');
-        const tiles = state.food.length + 1;
-        if (grid.children.length !== tiles) {
-            const foods = state.food.map(item => itemTile(FOOD_ART[item.kind], item.name, { food: item.kind }));
-            const potion = itemTile(POTION_ART, 'XP Potion', { potion: true });
+        if (grid.children.length === 0) {
             const buy = document.createElement('button');
             buy.type = 'button';
             buy.className = 'buy';
             buy.textContent = '+';
-            const slot = document.createElement('div');
-            slot.className = 'item-slot';
-            slot.append(potion, buy);
-            grid.replaceChildren(...foods.map(tile => {
-                const wrap = document.createElement('div');
-                wrap.className = 'item-slot';
-                wrap.appendChild(tile);
-                return wrap;
-            }), slot);
+            const slots = [[itemTile(MEAT_ART, 'Meat', { meat: true })], [itemTile(POTION_ART, 'XP Potion', { potion: true }), buy]];
+            grid.replaceChildren(...slots.map(children => {
+                const slot = document.createElement('div');
+                slot.className = 'item-slot';
+                slot.append(...children);
+                return slot;
+            }));
         }
-        const buttons = grid.querySelectorAll('.item');
-        state.food.forEach((item, i) => {
-            const button = buttons[i];
-            const affordable = state.bits >= item.price;
-            caption(button.querySelector('.badge'), [{ num: item.price }]);
-            setUsable(button, !state.isEgg && affordable);
-            const reason = state.isEgg ? 'Eggs do not eat' : affordable ? 'Click or drag onto your Digimon to buy and feed' : `Needs ${(item.price - state.bits).toLocaleString()} more bits`;
-            button.title = `${item.name}: ${item.effect}. ${item.price} bits. ${reason}.`;
-            button.setAttribute('aria-label', `Buy ${item.name} for ${item.price} bits. ${item.effect}. ${reason}.`);
-        });
-        const potion = buttons[state.food.length];
+        const [meat, potion] = grid.querySelectorAll('.item');
+        const affordable = state.bits >= state.meatPrice;
+        caption(meat.querySelector('.badge'), [{ num: state.meatPrice }]);
+        setUsable(meat, !state.isEgg && affordable);
+        const reason = state.isEgg ? 'Eggs do not eat' : affordable ? 'Click or drag onto your Digimon to buy and feed' : `Needs ${(state.meatPrice - state.bits).toLocaleString()} more bits`;
+        meat.title = `Meat: refills one heart. ${state.meatPrice} bits. ${reason}.`;
+        meat.setAttribute('aria-label', meat.title);
         caption(potion.querySelector('.badge'), ['×', { num: state.potions }]);
         setUsable(potion, state.potions > 0);
         const effect = `+${state.potionXp.toLocaleString()} XP`;
@@ -510,7 +487,6 @@
         renderProgress(state);
 
         fillMeter($('fullness'), state.fullness);
-        fillMeter($('energy'), state.energy);
         $('age').textContent = `Age ${state.age}`;
         renderChoice(state);
         renderItems(state);

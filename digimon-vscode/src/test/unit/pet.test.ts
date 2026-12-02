@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import {
-    FOODS, chooseBranch, isReadyToChoose, levelOf, nextEvolutionLevel, xpForLevel, PetState, RULES, activityEffort, createEgg, feed, isAsleep, mood, parseState, recordActivity, setForm, species, tick, unlockedForms,
+    chooseBranch, isReadyToChoose, levelOf, nextEvolutionLevel, xpForLevel, PetState, RULES, activityEffort, createEgg, feed, isAsleep, mood, parseState, recordActivity, setForm, species, tick, unlockedForms,
 } from '../../model/pet';
 import { LINES, Stage } from '../../model/species';
 
@@ -112,19 +112,16 @@ suite('pet model', () => {
     });
 
     test('meat feeds a starving pet', () => {
-        assert.strictEqual(feed(hatched({ fullness: 0 }), 'meat').state.fullness, FOODS.meat.fullness);
+        assert.strictEqual(feed(hatched({ fullness: 0 })).state.fullness, 25);
     });
 
     test('feeding a full pet or an egg is refused', () => {
-        assert.deepStrictEqual(feed(hatched(), 'meat').events, [{ kind: 'refused' }]);
-        assert.deepStrictEqual(feed(hatched({ fullness: 10 }), 'vitamin').events, [{ kind: 'refused' }]);
-        assert.deepStrictEqual(feed(egg({ fullness: 0 }), 'meat').events, [{ kind: 'refused' }]);
+        assert.deepStrictEqual(feed(hatched()).events, [{ kind: 'refused' }]);
+        assert.deepStrictEqual(feed(egg({ fullness: 0 })).events, [{ kind: 'refused' }]);
     });
 
-    test('each food restores what it says', () => {
-        assert.strictEqual(feed(hatched({ energy: 10 }), 'vitamin').state.energy, 10 + FOODS.vitamin.energy);
-        const sirloin = feed(hatched({ fullness: 5, energy: 5 }), 'sirloin').state;
-        assert.deepStrictEqual([sirloin.fullness, sirloin.energy], [RULES.maxFullness, RULES.maxEnergy]);
+    test('meat never overfills', () => {
+        assert.strictEqual(feed(hatched({ fullness: 90 })).state.fullness, RULES.maxFullness);
     });
 
     test('effort ignores hunger but respects the active-second cap', () => {
@@ -179,22 +176,9 @@ suite('pet model', () => {
         assert.strictEqual(update.state.xp - state.xp, 15 * 0.5);
     });
 
-    test('starving and exhausted stack to a quarter', () => {
-        const state = hatched({ fullness: 0, energy: 0 });
-        assert.strictEqual(recordActivity(state, 'prompt', T0 + 1).state.xp - state.xp, 15 * 0.25);
-    });
-
     test('xpMultiplier scales XP after penalties', () => {
         const state = hatched({ fullness: 0 });
         assert.strictEqual(recordActivity(state, 'prompt', T0 + 1, 3).state.xp - state.xp, 15 * 0.5 * 3);
-    });
-
-    test('energy is charged on base XP, whatever the multipliers', () => {
-        const state = hatched();
-        const plain = recordActivity(state, 'prompt', T0 + 1).state.energy;
-        assert.strictEqual(plain, RULES.maxEnergy - 15 * RULES.energyCostPerXp);
-        assert.strictEqual(recordActivity(state, 'prompt', T0 + 1, 3).state.energy, plain);
-        assert.strictEqual(recordActivity(hatched({ fullness: 0 }), 'prompt', T0 + 1).state.energy, plain);
     });
 
     test('edits earn once per second', () => {
@@ -225,28 +209,30 @@ suite('pet model', () => {
         assert.strictEqual(activityEffort(state, 'active', T0), 0);
     });
 
-    test('exhausted pets gain reduced XP and say so once', () => {
-        const tired = hatched({ energy: RULES.xpPerActivity.prompt * RULES.energyCostPerXp });
-        const drained = recordActivity(tired, 'prompt', T0 + 1);
-        assert.strictEqual(drained.state.energy, 0);
-        assert.deepStrictEqual(drained.events, [{ kind: 'exhausted' }]);
-
-        const again = recordActivity(drained.state, 'prompt', T0 + 2);
-        assert.strictEqual(again.state.xp, drained.state.xp + RULES.xpPerActivity.prompt * RULES.exhaustedXpMultiplier);
-        assert.deepStrictEqual(again.events, []);
-    });
-
-    test('falls asleep when idle, recovers energy, and wakes on activity', () => {
-        const state = hatched({ energy: 10, lastActivityAt: T0 });
+    test('falls asleep when idle and wakes on activity', () => {
+        const state = hatched({ lastActivityAt: T0 });
         assert.strictEqual(isAsleep(state, T0 + RULES.sleepAfterMs), true);
         assert.strictEqual(mood(state, T0 + RULES.sleepAfterMs), 'sleeping');
 
         const rested = advance(state, RULES.sleepAfterMs + 10 * MINUTE).state;
-        assert.ok(rested.energy > 10);
-
         const woke = recordActivity(rested, 'edit', rested.lastTickAt);
         assert.ok(woke.events.some(event => event.kind === 'woke'));
         assert.strictEqual(isAsleep(woke.state, rested.lastTickAt), false);
+    });
+
+    test('long activity never tires the pet', () => {
+        let pet = hatched();
+        const start = pet.xp;
+        for (let i = 1; i <= 2000; i++) {
+            pet = { ...recordActivity(pet, 'save', T0 + i * 30_000).state, fullness: RULES.maxFullness };
+        }
+        assert.strictEqual(pet.xp - start, 2000 * 15);
+        assert.ok(!('energy' in pet));
+    });
+
+    test('old saves carrying energy load and drop it', () => {
+        const parsed = parseState({ ...egg(), energy: 0 });
+        assert.ok(parsed && !('energy' in parsed));
     });
 
     test('a Child with enough XP waits for a choice instead of evolving', () => {

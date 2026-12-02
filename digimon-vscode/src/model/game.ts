@@ -1,9 +1,9 @@
 import {
-    ActivityKind, FoodKind, PetEvent, PetState, activityEffort, chooseBranch, createEgg, feed, gainXp, parseState, recordActivity, setForm, tick,
+    ActivityKind, PetEvent, PetState, activityEffort, chooseBranch, createEgg, feed, gainXp, parseState, recordActivity, setForm, tick,
 } from './pet';
 import { Branch, LINES, Stage } from './species';
 
-export const GAME_VERSION = 7;
+export const GAME_VERSION = 8;
 
 const MINUTE = 60_000;
 
@@ -16,8 +16,7 @@ export const ROSTER = {
     /** Bits earned per point of effort. */
     bitsPerEffort: 1,
     startingBits: 300,
-    /** Sirloin refills both meters, so it costs as much as three single-stat foods. */
-    foodPrices: { meat: 100, vitamin: 100, sirloin: 300 } as Record<FoodKind, number>,
+    meatPrice: 100,
     /** Each egg earned starts a coding frenzy: pet XP is multiplied and egg progress pauses until it ends. */
     frenzyMs: 30 * MINUTE,
     frenzyXpMultiplier: 3,
@@ -30,12 +29,13 @@ export const ROSTER = {
 /**
  * Version 6 roughly tripled XP income and scaled levels, eggs, and prices up to match. Saves before it are rescaled on
  * load so every buddy keeps its level, egg progress is kept, and bits keep their buying power. Version 7 added
- * potions and the frenzy without touching the curve, so version 6 saves load unscaled.
+ * potions and the frenzy without touching the curve, so version 6 saves load unscaled. Version 8 removed energy and
+ * the foods other than meat, and added the field guide.
  */
 const V6_RESCALE = { xp: 25 / 15, effort: 5_000 / 1_500, bits: 2 };
 
-/** Food prices before version 6, which version 2 refunds are valued at. */
-const V2_FOOD_PRICES: Record<FoodKind, number> = { meat: 50, vitamin: 50, sirloin: 150 };
+/** The foods version 2 saves held in stock, at the prices before version 6 that their refunds are valued at. */
+const V2_FOOD_PRICES = { meat: 50, vitamin: 50, sirloin: 150 };
 
 export interface Buddy extends PetState {
     readonly id: string;
@@ -62,7 +62,7 @@ export interface GameState {
     readonly version: typeof GAME_VERSION;
     readonly activeId: string;
     readonly buddies: readonly Buddy[];
-    /** Money for food. Earned from effort, spent when buying food; evolution XP is never spent. */
+    /** Money for meat and potions. Earned from effort, spent when buying food; evolution XP is never spent. */
     readonly bits: number;
     /** Earned eggs waiting for the player to pick one of two lines, oldest first. */
     readonly eggOffers: readonly EggOffer[];
@@ -84,7 +84,7 @@ export type GameEvent =
     | { kind: 'eggOffered' }
     | { kind: 'frenzyStarted'; until: number }
     | { kind: 'eggChosen'; lineId: string }
-    | { kind: 'cannotAfford'; food: FoodKind }
+    | { kind: 'cannotAfford' }
     | { kind: 'potionBought' }
     | { kind: 'cannotAffordPotion' }
     | { kind: 'drankPotion' }
@@ -157,15 +157,13 @@ export function recordGameActivity(game: GameState,
     return { state: rewards.state, events: [...update.events, ...rewards.events] };
 }
 
-/** Buy one food and feed it to the active buddy. Nothing is charged if the buddy refuses it. */
-export function feedGame(game: GameState,
-    food: FoodKind,
-): GameUpdate {
-    const price = ROSTER.foodPrices[food];
+/** Buy one meat and feed it to the active buddy. Nothing is charged if the buddy refuses it. */
+export function feedGame(game: GameState): GameUpdate {
+    const price = ROSTER.meatPrice;
     if (game.bits < price) {
-        return { state: game, events: [{ kind: 'cannotAfford', food }] };
+        return { state: game, events: [{ kind: 'cannotAfford' }] };
     }
-    const update = feed(activeBuddy(game), food);
+    const update = feed(activeBuddy(game));
     if (update.state === activeBuddy(game)) {
         return { state: game, events: update.events };
     }
@@ -180,7 +178,7 @@ export function buyPotion(game: GameState): GameUpdate {
     return { state: { ...game, bits: game.bits - ROSTER.potionPrice, potions: game.potions + 1 }, events: [{ kind: 'potionBought' }] };
 }
 
-/** Give the active buddy one potion's XP, which ignores care penalties and the frenzy. */
+/** Give the active buddy one potion's XP, which ignores the starving penalty and the frenzy. */
 export function drinkPotion(game: GameState): GameUpdate {
     if (game.potions <= 0) {
         return { state: game, events: [{ kind: 'noPotions' }] };
@@ -390,7 +388,7 @@ function pendingEggsAsOffers(save: Record<string, unknown>,
 function refundV2(save: Record<string, unknown>): { bits: unknown; eggsGranted: unknown } | undefined {
     const food = save.food as Record<string, unknown> | undefined;
     const granted = save.granted as Record<string, unknown> | undefined;
-    const kinds = Object.keys(V2_FOOD_PRICES) as FoodKind[];
+    const kinds = Object.keys(V2_FOOD_PRICES) as (keyof typeof V2_FOOD_PRICES)[];
     if (!food || !granted || !kinds.every(kind => Number.isFinite(food[kind]))) {
         return undefined;
     }
