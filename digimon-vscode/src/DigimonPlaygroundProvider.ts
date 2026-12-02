@@ -6,7 +6,7 @@ import { Appearance, resolveAppearance } from './appearance';
 import { ClaudeAnimation, ClaudeListener } from './claude/bridge';
 import { ClaudeStatus } from './claude/events';
 import { GameEvent, GameState, ROSTER, activeBuddy, eggProgress, isFrenzy, isPartyFull } from './model/game';
-import { Mood, PetState, RULES, isReadyToChoose, levelOf, mood, nextEvolutionLevel, species, unlockedForms, xpForLevel } from './model/pet';
+import { FOODS, FoodKind, Mood, PetState, RULES, isReadyToChoose, levelOf, mood, nextEvolutionLevel, species, unlockedForms, xpForLevel } from './model/pet';
 import { GuideFeed } from './guide';
 import { TourOffer } from './tour';
 import { BRANCHES, Branch, LINES, STAGES, STAGE_LABELS, Stage, allSpecies, displayName, findLine, spritePath } from './model/species';
@@ -19,6 +19,7 @@ type Animation = ClaudeAnimation | 'happy' | 'eat' | 'levelUp';
 const MOOD_LABELS: Record<Mood, string> = {
     sleeping: 'Sleeping',
     starving: 'Starving',
+    exhausted: 'Exhausted, take a break',
     hungry: 'Hungry',
     happy: 'Happy',
 };
@@ -105,8 +106,8 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
                 }
             } else if (message?.type === 'tourDone') {
                 void this._memento.update(TOUR_SEEN_KEY, true);
-            } else if (message?.type === 'feed') {
-                this._controller.feed();
+            } else if (message?.type === 'feed' && typeof message.food === 'string' && Object.hasOwn(FOODS, message.food)) {
+                this._controller.feed(message.food as FoodKind);
             } else if (message?.type === 'choose' && (BRANCHES as readonly unknown[]).includes(message.branch)) {
                 this._controller.choose(message.branch as Branch);
             } else if (message?.type === 'focusClaude') {
@@ -223,6 +224,7 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
             moodLabel: ready && currentMood !== 'sleeping' ? 'Ready to digivolve' : MOOD_LABELS[currentMood],
             choice: ready ? this._choice(view.webview, state) : null,
             fullness: state.fullness / RULES.maxFullness,
+            energy: state.energy / RULES.maxEnergy,
             level: levelOf(state.xp),
             levelXp: Math.floor(state.xp - xpForLevel(levelOf(state.xp))),
             levelXpNeeded: xpForLevel(levelOf(state.xp) + 1) - xpForLevel(levelOf(state.xp)),
@@ -239,7 +241,12 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
             potionXp: ROSTER.potionXp,
             frenzyMsLeft: isFrenzy(game, now) ? game.frenzyUntil - now : 0,
             frenzyMs: ROSTER.frenzyMs,
-            meatPrice: ROSTER.meatPrice,
+            food: (Object.keys(FOODS) as FoodKind[]).map(kind => ({
+                kind,
+                name: FOODS[kind].name,
+                price: ROSTER.foodPrices[kind],
+                effect: foodEffect(kind),
+            })),
             nextEgg: eggProgress(game),
             roster: game.buddies.map(buddy => ({
                 id: buddy.id,
@@ -357,6 +364,14 @@ const LATE_STAGES: readonly Stage[] = ['adult', 'perfect', 'ultimate'];
 export function savedAppearance(): Appearance {
     const config = vscode.workspace.getConfiguration('digimon.appearance');
     return resolveAppearance(config.get('screen'));
+}
+
+function foodEffect(kind: FoodKind): string {
+    const { fullness, energy } = FOODS[kind];
+    if (fullness >= RULES.maxFullness && energy >= RULES.maxEnergy) {
+        return 'Refills fullness and energy';
+    }
+    return [fullness > 0 && `+${fullness} fullness`, energy > 0 && `+${energy} energy`].filter(Boolean).join(', ');
 }
 
 function formatDuration(ms: number): string {

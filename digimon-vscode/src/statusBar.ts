@@ -20,7 +20,8 @@ export function createStatusBar(controller: PetController): vscode.Disposable {
         const buddy = activeBuddy(game);
         item.text = statusText(game, Date.now());
         const fullness = Math.round(buddy.fullness / RULES.maxFullness * 100);
-        item.tooltip = `${displayName(species(buddy))}: ${fullness}% full. Click to open.`;
+        const energy = Math.round(buddy.energy / RULES.maxEnergy * 100);
+        item.tooltip = `${displayName(species(buddy))}: ${fullness}% full, ${energy}% energy. Click to open.`;
     };
     refresh();
     item.show();

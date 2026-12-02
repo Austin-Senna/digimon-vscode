@@ -3,7 +3,7 @@
 A Digimon that grows while Claude Code works. It lives in VS Code's secondary side bar, next to Chat, watches your Claude Code sessions, and levels up from your coding too.
 
 <p align="center">
-<img src="https://raw.githubusercontent.com/Austin-Senna/digimon-vscode/main/digimon-vscode/docs/images/screenshot.png" alt="Greymon on the Digivice screen while Claude works, with the XP meter, fullness hearts, the Items tray, and a party of three" width="320">
+<img src="https://raw.githubusercontent.com/Austin-Senna/digimon-vscode/main/digimon-vscode/docs/images/screenshot.png" alt="Greymon on the Digivice screen while Claude works, with the XP meter, fullness and energy, the Items tray, and a party of three" width="320">
 </p>
 
 ## It sees Claude Code
@@ -42,7 +42,7 @@ Once it has grown, it can show any form it has reached. Click its stage under th
 
 ## Keep it fed
 
-Activity also earns **bits**: 1 per edit, 5 per save or prompt, 10 per commit, 3 per terminal command, and 2 per 30 seconds of Claude work. Spend them in the Items tray under its screen: click the meat, or drag it onto your Digimon. One meat costs 100 bits and refills one of its four hearts. Spending bits never costs XP. Fullness is the only thing to look after: a starving Digimon earns half XP and can't evolve or change form until you feed it. Check on it now and then. It only gets hungry while you're around: time stops when VS Code is closed, and after 5 minutes without any activity it falls asleep and stops getting hungry until you're back.
+Activity also earns **bits**: 1 per edit, 5 per save or prompt, 10 per commit, 3 per terminal command, and 2 per 30 seconds of Claude work. Spend them in the Items tray under its screen: click a food, or drag it onto your Digimon. Meat (+25 fullness) and vitamins (+40 energy) cost 100, sirloin (refills both) costs 300. Spending bits never costs XP. A starving Digimon earns half XP and can't evolve or change form until you feed it, and an exhausted one also earns half, so a starving, exhausted one earns a quarter. Check on it now and then. It only gets hungry while you're around: time stops when VS Code is closed, and after 5 minutes without any activity it falls asleep and stops getting hungry until you're back.
 
 ## Potions and frenzies
 
@@ -60,7 +60,7 @@ About every day of active coding earns a new egg: you pick one of two from lines
 
 ## Find your way around
 
-The first time your egg hatches, a short tour points out the screen, the hearts, the items, and the party. Run **Digimon: Show Tour** to see it again. After that, hover anything in the view to see what it does. And click your Digimon: it likes that.
+The first time your egg hatches, a short tour points out the screen, the hearts and energy, the items, and the party. Run **Digimon: Show Tour** to see it again. After that, hover anything in the view to see what it does. And click your Digimon: it likes that.
 
 ## Find it fast
 

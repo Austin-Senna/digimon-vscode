@@ -1,5 +1,11 @@
 # Change Log
 
+## [0.1.9] - 2026-12-02
+
+- Energy is back, along with vitamins and sirloin. An exhausted Digimon earns half XP again, and energy returns while it sleeps.
+- Digimon saved by 0.1.8, which had no energy, start fully rested.
+- The tour and the hover help now cover energy and all three foods.
+
 ## [0.1.8] - 2026-12-02
 
 - Simpler care: energy is gone. Fullness is the only thing to look after, and a starving Digimon still earns half XP.
