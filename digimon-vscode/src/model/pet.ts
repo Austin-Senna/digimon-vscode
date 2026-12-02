@@ -153,6 +153,11 @@ export function speciesAt(state: PetState,
     return speciesFor(lineOf(state), stage, state.branch);
 }
 
+/** Every species this pet has been, from its egg to the highest stage reached. */
+export function reachedSpecies(state: PetState): string[] {
+    return STAGES.slice(0, STAGES.indexOf(state.stage) + 1).map(stage => speciesAt(state, stage));
+}
+
 /** Forms the pet can show: an egg is only an egg; after hatching, Baby I up to the highest stage reached. */
 export function unlockedForms(state: PetState): Stage[] {
     return state.stage === 'digitama' ? ['digitama'] : STAGES.slice(1, STAGES.indexOf(state.stage) + 1);

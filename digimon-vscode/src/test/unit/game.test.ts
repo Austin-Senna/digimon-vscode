@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import {
-    GAME_VERSION, GameState, ROSTER, activeBuddy, buyPotion, chooseEgg, crackEgg, drinkPotion, createGame, eggOffer, eggProgress, feedGame, isFrenzy, isPartyFull, migrateFromPet, parseGame, setGameForm,
+    GAME_VERSION, GameState, ROSTER, activeBuddy, buyPotion, chooseEgg, crackEgg, drinkPotion, chooseGameBranch, createGame, eggOffer, eggProgress, feedGame, isFrenzy, isPartyFull, migrateFromPet, parseGame, setGameForm,
     recordGameActivity, releaseBuddy, reorderBuddies, switchBuddy, tickGame,
 } from '../../model/game';
 import { RULES, createEgg, levelOf, xpForLevel } from '../../model/pet';
@@ -298,7 +298,7 @@ suite('game', () => {
 
     test('a starving buddy from a version 7 save earns half XP, not a quarter', () => {
         const base = game();
-        const { seen: _seen, ...rest } = base as GameState & { seen?: unknown };
+        const { seen: _seen, ...rest } = base;
         const v7 = { ...rest, version: 7, buddies: [{ ...activeBuddy(base), stage: 'child', form: 'child', xp: xpForLevel(12), fullness: 0, energy: 0 }] };
         const loaded = parseGame(v7)!;
         assert.strictEqual(loaded.version, 8);
@@ -405,5 +405,66 @@ suite('game', () => {
         assert.strictEqual(state, later);
         assert.deepStrictEqual(events, []);
         assert.strictEqual(crackEgg(later, ['piyomon', 'palmon']).state.potions, ROSTER.potionsPerEgg);
+    });
+
+    /** An Agumon raised with potions until it has chosen `branch` and reached Adult. */
+    function raisedToAdult(branch: 'good' | 'bad'): GameState {
+        let current = game({ potions: 20 });
+        while (activeBuddy(current).stage !== 'adult') {
+            const drunk = drinkPotion(current).state;
+            current = chooseGameBranch(drunk, branch).state;
+        }
+        return current;
+    }
+
+    test('a new game has seen its egg', () => {
+        assert.deepStrictEqual(game().seen, ['Agu_Digitama']);
+    });
+
+    test('hatching, evolving and choosing a path add to the guide in order', () => {
+        assert.deepStrictEqual(raisedToAdult('good').seen, ['Agu_Digitama', 'Zurumon', 'Koromon', 'Agumon', 'Greymon']);
+    });
+
+    test('choosing an egg adds it to the guide', () => {
+        const offered = game({ eggOffers: [['gabumon', 'piyomon']] });
+        assert.deepStrictEqual(chooseEgg(offered, 'gabumon', T0).state.seen, ['Agu_Digitama', 'Gabu_Digitama']);
+    });
+
+    test('changing form adds nothing to the guide', () => {
+        const adult = raisedToAdult('good');
+        assert.strictEqual(setGameForm(adult, 'babyII').state.seen, adult.seen);
+    });
+
+    test('releasing a buddy keeps what it showed', () => {
+        const two = chooseEgg(game({ eggOffers: [['gabumon', 'piyomon']] }), 'gabumon', T0).state;
+        assert.deepStrictEqual(releaseBuddy(two, two.buddies[1].id).state.seen, ['Agu_Digitama', 'Gabu_Digitama']);
+    });
+
+    test('a species shared by two lines is recorded once', () => {
+        // Plotmon and Lopmon share their dark path from Adult on.
+        const base = game();
+        const dark = (lineId: string, id: string) => ({ ...activeBuddy(base), id, lineId, stage: 'adult' as const, form: 'adult' as const, branch: 'bad' as const });
+        const { seen: _seen, ...rest } = base;
+        const loaded = parseGame({ ...rest, version: 7, buddies: [dark('plotmon', 'b1'), dark('lopmon', 'b2')] })!;
+        assert.strictEqual(loaded.seen.filter(name => name === 'BlackTailmon').length, 1);
+        assert.strictEqual(new Set(loaded.seen).size, loaded.seen.length);
+    });
+
+    test('saves before the guide are backfilled from the party', () => {
+        const base = game();
+        const { seen: _seen, ...rest } = base;
+        const v7 = { ...rest, version: 7, buddies: [{ ...activeBuddy(base), stage: 'perfect', form: 'child', branch: 'bad' }] };
+        assert.deepStrictEqual(parseGame(v7)!.seen, ['Agu_Digitama', 'Zurumon', 'Koromon', 'Agumon', 'Tyrannomon', 'SkullGreymon']);
+    });
+
+    test('a malformed guide is rebuilt, not fatal', () => {
+        for (const seen of [undefined, 'x', { a: 1 }, [1, 'Nope', 'Greymon', 'Greymon']]) {
+            const loaded = parseGame({ ...game(), seen })!;
+            assert.ok(loaded, JSON.stringify(seen));
+            assert.ok(loaded.seen.includes('Agu_Digitama'));
+            assert.strictEqual(new Set(loaded.seen).size, loaded.seen.length);
+            assert.ok(!loaded.seen.some(name => typeof name !== 'string' || name === 'Nope'));
+        }
+        assert.deepStrictEqual(parseGame({ ...game(), seen: ['Greymon', 'Greymon'] })!.seen, ['Greymon', 'Agu_Digitama']);
     });
 });

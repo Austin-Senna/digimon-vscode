@@ -1,7 +1,7 @@
 import {
-    ActivityKind, PetEvent, PetState, activityEffort, chooseBranch, createEgg, feed, gainXp, parseState, recordActivity, setForm, tick,
+    ActivityKind, PetEvent, PetState, activityEffort, chooseBranch, createEgg, feed, gainXp, parseState, reachedSpecies, recordActivity, setForm, tick,
 } from './pet';
-import { Branch, LINES, Stage } from './species';
+import { Branch, LINES, Stage, allSpecies } from './species';
 
 export const GAME_VERSION = 8;
 
@@ -77,6 +77,8 @@ export interface GameState {
     readonly potions: number;
     /** When the current coding frenzy ends (epoch ms); 0 or past means none. */
     readonly frenzyUntil: number;
+    /** Field guide: every species a buddy has ever been, oldest first. Outlives the buddy that showed it. */
+    readonly seen: readonly string[];
 }
 
 export type GameEvent =
@@ -276,7 +278,7 @@ export function chooseEgg(game: GameState,
     }
     const egg: Buddy = { ...createEgg(now, () => 0, [lineId]), id: `b${game.nextBuddyId}` };
     return {
-        state: { ...game, eggOffers: rest, buddies: [...game.buddies, egg], nextBuddyId: game.nextBuddyId + 1 },
+        state: withSeen({ ...game, eggOffers: rest, buddies: [...game.buddies, egg], nextBuddyId: game.nextBuddyId + 1 }),
         events: [{ kind: 'eggChosen', lineId }],
     };
 }
@@ -299,6 +301,7 @@ export function eggOffer(ownedLineIds: readonly string[],
 /**
  * Accept a well-formed game whose active buddy exists, keeping only known fields.
  * Version 2 saves held food items from milestones; they are refunded as bits at today's prices.
+ * Saves before version 8 have no field guide; it starts from what the current party has been.
  */
 export function parseGame(raw: unknown): GameState | undefined {
     if (typeof raw !== 'object' || raw === null) {
@@ -333,7 +336,7 @@ export function parseGame(raw: unknown): GameState | undefined {
     }
     // Flooring keeps levels and eggs earned: both thresholds land on whole numbers after rescaling.
     const rescale = candidate.version < 6;
-    return {
+    return withSeen({
         version: GAME_VERSION,
         activeId: candidate.activeId,
         buddies: rescale ? (buddies as Buddy[]).map(buddy => ({ ...buddy, xp: Math.floor(buddy.xp * V6_RESCALE.xp) })) : buddies as Buddy[],
@@ -346,7 +349,24 @@ export function parseGame(raw: unknown): GameState | undefined {
         potions,
         // Bookkeeping like the session map: a malformed value only ends a frenzy early.
         frenzyUntil: finite(candidate.frenzyUntil) ? candidate.frenzyUntil : 0,
-    };
+        seen: parseSeen(candidate.seen),
+    });
+}
+
+/** A record, not progress the game depends on: unknown entries are dropped, and the party fills in the rest. */
+function parseSeen(raw: unknown): string[] {
+    if (!Array.isArray(raw)) {
+        return [];
+    }
+    const known = new Set(allSpecies());
+    return [...new Set(raw.filter((name): name is string => typeof name === 'string' && known.has(name)))];
+}
+
+/** Add any species the party has been that the guide lacks. Returns the same game when there is nothing new. */
+function withSeen(game: GameState): GameState {
+    const seen = new Set(game.seen);
+    const fresh = [...new Set(game.buddies.flatMap(reachedSpecies))].filter(name => !seen.has(name));
+    return fresh.length > 0 ? { ...game, seen: [...game.seen, ...fresh] } : game;
 }
 
 /**
@@ -402,7 +422,7 @@ function withFirstBuddy(pet: PetState,
     now: number,
 ): GameState {
     const first: Buddy = { ...pet, id: 'b1' };
-    return {
+    return withSeen({
         version: GAME_VERSION,
         activeId: first.id,
         buddies: [first],
@@ -414,16 +434,17 @@ function withFirstBuddy(pet: PetState,
         claudeSessions: {},
         potions: 0,
         frenzyUntil: 0,
-    };
+        seen: [],
+    });
 }
 
 function replaceActive(game: GameState,
     pet: PetState,
 ): GameState {
-    return {
+    return withSeen({
         ...game,
         buddies: game.buddies.map(buddy => buddy.id === game.activeId ? { ...pet, id: buddy.id } : buddy),
-    };
+    });
 }
 
 /** Each egg milestone adds an offer of two lines, which the player picks with `chooseEgg`, and a frenzy. */

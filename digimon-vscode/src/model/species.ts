@@ -113,6 +113,11 @@ export const LINES: readonly EvolutionLine[] = [
     },
 ];
 
+/** Every species once, in line order: egg, Baby I, Baby II, Child, then both late paths. Some are shared by two lines. */
+export function allSpecies(): readonly string[] {
+    return [...new Set(LINES.flatMap(line => [line.digitama, line.babyI, line.babyII, line.child, ...line.good, ...line.bad]))];
+}
+
 export function findLine(id: string): EvolutionLine | undefined {
     return LINES.find(line => line.id === id);
 }

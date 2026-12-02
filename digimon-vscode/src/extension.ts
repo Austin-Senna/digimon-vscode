@@ -44,7 +44,7 @@ export function activate(context: vscode.ExtensionContext): DigimonApi {
 		vscode.commands.registerCommand('digimon.startOver', async () => {
 			const choice = await vscode.window.showWarningMessage(
 				'Start over with a single new Digitama?',
-				{ modal: true, detail: 'Every buddy, food item, and milestone is lost for good.' },
+				{ modal: true, detail: 'Every buddy, your bits and potions, and your field guide are lost for good.' },
 				'Start Over',
 			);
 			if (choice === 'Start Over') {
