@@ -624,15 +624,81 @@ button {
 
 .history {
     display: flex;
-    justify-content: flex-end;
+    align-items: baseline;
+    justify-content: space-between;
     color: var(--vscode-descriptionForeground);
     font-size: 12px;
 }
 
+.link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--vscode-textLink-foreground);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.link:hover {
+    text-decoration: underline;
+}
+
+.link:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: 2px;
+}
+
+/* An egg has no meters or age yet, but the guide stays reachable. */
 .device.egg .meters,
-.device.egg .history,
+.device.egg #age,
 .device:not(.egg) .hint {
     display: none;
+}
+
+.readout[hidden] {
+    display: none;
+}
+
+/* Field guide: each line is egg to Child, then its two late paths stacked in the last three columns. */
+.guide-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.guide-line {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 3px;
+    padding: 4px;
+    border-radius: 6px;
+    background: var(--lcd);
+}
+
+.guide-entry {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+}
+
+.guide-entry .thumb,
+.silhouette {
+    width: min(32px, 100%);
+    aspect-ratio: 1;
+}
+
+.silhouette {
+    background: var(--lcd-ink);
+    opacity: 0.3;
+    image-rendering: pixelated;
+    -webkit-mask: var(--sprite) 0 0 / 300% 400% no-repeat;
+    mask: var(--sprite) 0 0 / 300% 400% no-repeat;
+}
+
+.silhouette.egg {
+    -webkit-mask-size: 300% 100%;
+    mask-size: 300% 100%;
 }
 
 @media (prefers-reduced-motion: reduce) {

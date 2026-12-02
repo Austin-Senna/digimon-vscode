@@ -75,6 +75,8 @@
             play(message.animation);
         } else if (message.type === 'evolve') {
             evolutionScene(message);
+        } else if (message.type === 'guide') {
+            renderGuide(message);
         }
     });
 
@@ -195,6 +197,14 @@
         const ids = current.roster.map(buddy => buddy.id).filter(id => id !== dragged);
         ids.splice(current.roster.findIndex(buddy => buddy.id === target.dataset.id), 0, dragged);
         vscode.postMessage({ type: 'reorder', ids });
+    });
+
+    $('guide-open').addEventListener('click', () => showGuide(true));
+    $('guide-close').addEventListener('click', () => showGuide(false));
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !$('guide-view').hidden) {
+            showGuide(false);
+        }
     });
 
     pet.addEventListener('click', () => {
@@ -451,6 +461,49 @@
         button.title = 'Turn this egg into 2 XP potions instead';
         button.append(pixelArt(POTION_ART), document.createTextNode(' Crack into 2 potions'));
         return button;
+    }
+
+    /** Swap everything under the screen for the field guide, or back. */
+    function showGuide(open) {
+        if ($('guide-view').hidden === !open) {
+            return;
+        }
+        $('main-view').hidden = open;
+        $('guide-view').hidden = !open;
+        vscode.postMessage({ type: open ? 'openGuide' : 'closeGuide' });
+        (open ? $('guide-close') : $('guide-open')).focus();
+    }
+
+    /** One block per line: egg to Child, then the two paths it can take, one above the other. */
+    function renderGuide(guide) {
+        caption($('guide-count'), [{ num: guide.seen }, ' of ', { num: guide.total }, ' discovered']);
+        const cell = (entry, column) => {
+            const tile = document.createElement('div');
+            tile.className = 'guide-entry';
+            tile.title = entry.seen ? `${entry.name} (${entry.stage})` : `Not discovered yet (${entry.stage})`;
+            tile.setAttribute('role', 'img');
+            tile.setAttribute('aria-label', tile.title);
+            if (column) {
+                tile.style.gridColumn = String(column);
+            }
+            const thumb = document.createElement('div');
+            // A form never raised shows only its outline, cut from the sprite and filled with the screen's ink.
+            thumb.className = `${entry.seen ? 'thumb' : 'silhouette'}${entry.isEgg ? ' egg' : ''}`;
+            thumb.style.setProperty(entry.seen ? 'background-image' : '--sprite', `url('${entry.spriteUri}')`);
+            tile.appendChild(thumb);
+            return tile;
+        };
+        $('guide-lines').replaceChildren(...guide.lines.map(line => {
+            const block = document.createElement('div');
+            block.className = 'guide-line';
+            block.append(
+                ...line.base.map(entry => cell(entry)),
+                ...line.good.map(entry => cell(entry)),
+                ...line.bad.map((entry, i) => cell(entry, line.base.length + 1 + i)),
+            );
+            return block;
+        }));
+        showThumbFrame(true);
     }
 
     /** Roster and path previews idle between their first two frames, in step with the main pet. */

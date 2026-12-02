@@ -39,7 +39,7 @@
             </div>
         </section>
 
-        <section class="readout">
+        <section class="readout" id="main-view">
             <header class="identity">
                 <h1><span id="name"></span> <span class="level" id="level"></span></h1>
                 <button type="button" class="stage" id="stage"></button>
@@ -90,8 +90,18 @@
             </section>
 
             <footer class="history">
+                <button type="button" class="link" id="guide-open">Guide</button>
                 <span id="age"></span>
             </footer>
+        </section>
+
+        <section class="readout guide" id="guide-view" aria-labelledby="guide-heading" hidden>
+            <header class="section-head">
+                <h2 id="guide-heading">Field Guide</h2>
+                <button type="button" class="link" id="guide-close">Back</button>
+            </header>
+            <p class="caption" id="guide-count" aria-live="polite"></p>
+            <div class="guide-lines" id="guide-lines"></div>
         </section>
     </main>
 

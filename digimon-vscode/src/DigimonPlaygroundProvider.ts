@@ -7,7 +7,7 @@ import { ClaudeAnimation, ClaudeListener } from './claude/bridge';
 import { ClaudeStatus } from './claude/events';
 import { GameEvent, GameState, ROSTER, activeBuddy, eggProgress, isFrenzy, isPartyFull } from './model/game';
 import { Mood, PetState, RULES, isReadyToChoose, levelOf, mood, nextEvolutionLevel, species, unlockedForms, xpForLevel } from './model/pet';
-import { BRANCHES, Branch, STAGES, STAGE_LABELS, Stage, displayName, findLine, spritePath } from './model/species';
+import { BRANCHES, Branch, LINES, STAGES, STAGE_LABELS, Stage, allSpecies, displayName, findLine, spritePath } from './model/species';
 
 type Animation = ClaudeAnimation | 'happy' | 'eat' | 'levelUp';
 
@@ -49,6 +49,8 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
     private _claudeWaiting = 0;
     /** Shown instead of the saved appearance while the Customize picker is open. */
     private _preview: Appearance | undefined;
+    /** How many species the open field guide was last sent, or undefined while it is closed. */
+    private _guideSent: number | undefined;
     private readonly _subscriptions: vscode.Disposable[];
 
     constructor(private readonly _extensionUri: vscode.Uri,
@@ -105,12 +107,17 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
                 void vscode.commands.executeCommand('digimon.crackEgg');
             } else if (message?.type === 'changeForm') {
                 void vscode.commands.executeCommand('digimon.changeForm');
+            } else if (message?.type === 'openGuide') {
+                this._postGuide();
+            } else if (message?.type === 'closeGuide') {
+                this._guideSent = undefined;
             } else if (message?.type === 'reorder' && Array.isArray(message.ids) && message.ids.every((id: unknown) => typeof id === 'string')) {
                 this._controller.reorder(message.ids as string[]);
             }
         });
         webviewView.onDidDispose(() => {
             this._view = undefined;
+            this._guideSent = undefined;
         });
     }
 
@@ -208,6 +215,41 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
             eggsWaiting: game.eggOffers.length,
             partyFull: isPartyFull(game),
         });
+        if (this._guideSent !== undefined && this._guideSent !== game.seen.length) {
+            this._postGuide();
+        }
+    }
+
+    /**
+     * The field guide: every line's forms, with the ones never raised left unnamed. Sent when the guide opens and
+     * again when it gains a species, not with every state, since it carries a sprite for every form.
+     */
+    private _postGuide(): void {
+        const webview = this._view?.webview;
+        if (!webview) {
+            return;
+        }
+        const game = this._controller.game;
+        const seen = new Set(game.seen);
+        const entry = (stage: Stage, name: string) => ({
+            name: seen.has(name) ? displayName(name) : '???',
+            stage: STAGE_LABELS[stage],
+            spriteUri: webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, ...spritePath(stage, name))).toString(),
+            seen: seen.has(name),
+            isEgg: stage === 'digitama',
+        });
+        const late = (forms: readonly string[]) => forms.map((name, i) => entry(LATE_STAGES[i], name));
+        this._guideSent = game.seen.length;
+        void webview.postMessage({
+            type: 'guide',
+            seen: game.seen.length,
+            total: allSpecies().length,
+            lines: LINES.map(line => ({
+                base: [entry('digitama', line.digitama), entry('babyI', line.babyI), entry('babyII', line.babyII), entry('child', line.child)],
+                good: late(line.good),
+                bad: late(line.bad),
+            })),
+        });
     }
 
     /** The oldest waiting egg offer, with each line's Digitama sprite to preview. */
@@ -270,6 +312,8 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
             .replace('{{nonce}}', nonce);
     }
 }
+
+const LATE_STAGES: readonly Stage[] = ['adult', 'perfect', 'ultimate'];
 
 export function savedAppearance(): Appearance {
     const config = vscode.workspace.getConfiguration('digimon.appearance');
