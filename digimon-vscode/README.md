@@ -3,7 +3,7 @@
 A Digimon that grows while Claude Code works. It lives in VS Code's secondary side bar, next to Chat, watches your Claude Code sessions, and levels up from your coding too.
 
 <p align="center">
-<img src="https://raw.githubusercontent.com/Austin-Senna/digimon-vscode/main/digimon-vscode/docs/images/screenshot.png" alt="Greymon on the Digivice screen while Claude works, with the XP meter, fullness and energy, the Items tray, and a party of three" width="320">
+<img src="https://raw.githubusercontent.com/Austin-Senna/digimon-vscode/main/digimon-vscode/docs/images/screenshot.png" alt="Paildramon on a sunset screen while Claude works, with the XP meter, fullness and energy, the Items tray, and a party of five" width="320">
 </p>
 
 ## It sees Claude Code
@@ -58,9 +58,25 @@ About every day of active coding earns a new egg: you pick one of two from lines
 
 **Guide**, under the party, lists every form on every line. The ones you have raised show their sprite; the rest are outlines until you get there. It remembers a form even after you release the buddy that showed it.
 
+<p align="center">
+<img src="https://raw.githubusercontent.com/Austin-Senna/digimon-vscode/main/digimon-vscode/docs/images/guide.png" alt="The field guide: raised forms in colour, the rest as outlines" width="320">
+</p>
+
 ## Find your way around
 
 The first time your egg hatches, a short tour points out the screen, the hearts and energy, the items, and the party. Run **Digimon: Show Tour** to see it again. After that, hover anything in the view to see what it does. And click your Digimon: it likes that.
+
+<p align="center">
+<img src="https://raw.githubusercontent.com/Austin-Senna/digimon-vscode/main/digimon-vscode/docs/images/tour.png" alt="The tour pointing at the Items tray" width="320">
+</p>
+
+## Pick a screen
+
+**Digimon: Change Screen Background** switches between six screen backgrounds, previewed live as you browse.
+
+<p align="center">
+<img src="https://raw.githubusercontent.com/Austin-Senna/digimon-vscode/main/digimon-vscode/docs/images/backgrounds.png" alt="The six screens: Dark LCD, Classic LCD, Night sky, Day sky, Sunset, Meadow" width="640">
+</p>
 
 ## Find it fast
 
