@@ -7,6 +7,7 @@ import { ClaudeAnimation, ClaudeListener } from './claude/bridge';
 import { ClaudeStatus } from './claude/events';
 import { GameEvent, GameState, ROSTER, activeBuddy, eggProgress, isFrenzy, isPartyFull } from './model/game';
 import { Mood, PetState, RULES, isReadyToChoose, levelOf, mood, nextEvolutionLevel, species, unlockedForms, xpForLevel } from './model/pet';
+import { GuideFeed } from './guide';
 import { TourOffer } from './tour';
 import { BRANCHES, Branch, LINES, STAGES, STAGE_LABELS, Stage, allSpecies, displayName, findLine, spritePath } from './model/species';
 
@@ -53,8 +54,7 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
     private _claudeWaiting = 0;
     /** Shown instead of the saved appearance while the Customize picker is open. */
     private _preview: Appearance | undefined;
-    /** How many species the open field guide was last sent, or undefined while it is closed. */
-    private _guideSent: number | undefined;
+    private readonly _guide = new GuideFeed();
     private readonly _tour: TourOffer;
     private readonly _subscriptions: vscode.Disposable[];
 
@@ -126,20 +126,22 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
             } else if (message?.type === 'openGuide') {
                 this._postGuide();
             } else if (message?.type === 'closeGuide') {
-                this._guideSent = undefined;
+                this._guide.close();
             } else if (message?.type === 'reorder' && Array.isArray(message.ids) && message.ids.every((id: unknown) => typeof id === 'string')) {
                 this._controller.reorder(message.ids as string[]);
             }
         });
         webviewView.onDidChangeVisibility(() => {
             if (!webviewView.visible) {
+                // The page is discarded while hidden and comes back with the guide closed.
+                this._guide.close();
                 this._tour.pageGone();
             }
         });
         webviewView.onDidDispose(() => {
             this._tour.pageGone();
             this._view = undefined;
-            this._guideSent = undefined;
+            this._guide.close();
         });
     }
 
@@ -252,7 +254,7 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
             eggsWaiting: game.eggOffers.length,
             partyFull: isPartyFull(game),
         });
-        if (this._guideSent !== undefined && this._guideSent !== game.seen.length) {
+        if (this._guide.stale(game.seen)) {
             this._postGuide();
         }
     }
@@ -276,7 +278,7 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
             isEgg: stage === 'digitama',
         });
         const late = (forms: readonly string[]) => forms.map((name, i) => entry(LATE_STAGES[i], name));
-        this._guideSent = game.seen.length;
+        this._guide.sent(game.seen);
         void webview.postMessage({
             type: 'guide',
             seen: game.seen.length,
