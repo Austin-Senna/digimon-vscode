@@ -7,6 +7,7 @@ import { ClaudeAnimation, ClaudeListener } from './claude/bridge';
 import { ClaudeStatus } from './claude/events';
 import { GameEvent, GameState, ROSTER, activeBuddy, eggProgress, isFrenzy, isPartyFull } from './model/game';
 import { Mood, PetState, RULES, isReadyToChoose, levelOf, mood, nextEvolutionLevel, species, unlockedForms, xpForLevel } from './model/pet';
+import { TourOffer } from './tour';
 import { BRANCHES, Branch, LINES, STAGES, STAGE_LABELS, Stage, allSpecies, displayName, findLine, spritePath } from './model/species';
 
 /** Set once the player has finished or skipped the tour, so it is offered only once per machine. */
@@ -54,14 +55,14 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
     private _preview: Appearance | undefined;
     /** How many species the open field guide was last sent, or undefined while it is closed. */
     private _guideSent: number | undefined;
-    /** The tour was asked for before the view existed; it starts when the webview is ready. */
-    private _tourPending = false;
+    private readonly _tour: TourOffer;
     private readonly _subscriptions: vscode.Disposable[];
 
     constructor(private readonly _extensionUri: vscode.Uri,
         private readonly _controller: PetController,
         private readonly _memento: vscode.Memento,
     ) {
+        this._tour = new TourOffer(() => this._memento.get<boolean>(TOUR_SEEN_KEY, false));
         this._subscriptions = [
             _controller.onDidChange(events => {
                 this._postState();
@@ -76,7 +77,9 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
                     }
                 }
                 // After the events, so a hatch scene is already playing and the tour waits for it.
-                this._offerTour();
+                if (this._tour.changed(this._hatched())) {
+                    this._postTour();
+                }
             }),
             vscode.workspace.onDidChangeConfiguration(event => {
                 if (event.affectsConfiguration('digimon.appearance')) {
@@ -97,11 +100,8 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
             // Messages come from our own script, but validate anyway: nothing here should trust the webview.
             if (message?.type === 'ready') {
                 this._postState();
-                if (this._tourPending) {
-                    this._tourPending = false;
+                if (this._tour.pageReady(this._hatched())) {
                     this._postTour();
-                } else {
-                    this._offerTour();
                 }
             } else if (message?.type === 'tourDone') {
                 void this._memento.update(TOUR_SEEN_KEY, true);
@@ -131,7 +131,13 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
                 this._controller.reorder(message.ids as string[]);
             }
         });
+        webviewView.onDidChangeVisibility(() => {
+            if (!webviewView.visible) {
+                this._tour.pageGone();
+            }
+        });
         webviewView.onDidDispose(() => {
+            this._tour.pageGone();
             this._view = undefined;
             this._guideSent = undefined;
         });
@@ -173,18 +179,13 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
 
     /** Replay the tour on request. */
     showTour(): void {
-        if (this._view) {
+        if (this._tour.replay()) {
             this._postTour();
-        } else {
-            this._tourPending = true;
         }
     }
 
-    /** First run: offer the tour once there is a hatched buddy, since an egg has none of the controls it points at. */
-    private _offerTour(): void {
-        if (!this._memento.get<boolean>(TOUR_SEEN_KEY) && this._controller.state.stage !== 'digitama') {
-            this._postTour();
-        }
+    private _hatched(): boolean {
+        return this._controller.state.stage !== 'digitama';
     }
 
     private _postTour(): void {

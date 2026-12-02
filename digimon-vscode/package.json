@@ -122,7 +122,7 @@
         "digimon.notifications": {
           "type": "boolean",
           "default": true,
-          "description": "Show notifications when your Digimon evolves, starves, or gets exhausted."
+          "description": "Show notifications when your Digimon evolves, starves, or earns an egg."
         },
         "digimon.openOnStartup": {
           "type": "boolean",

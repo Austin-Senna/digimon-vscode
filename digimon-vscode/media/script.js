@@ -481,6 +481,16 @@
         return button;
     }
 
+    /**
+     * Move keyboard focus only when the player is already in the panel. The tour starts by itself, often while they
+     * are typing in the editor, and must never pull their keystrokes away.
+     */
+    function focusInPanel(element) {
+        if (document.hasFocus()) {
+            element.focus({ preventScroll: true });
+        }
+    }
+
     // First-run tour: one card at a time, each pointing at a real control. The extension decides when to offer it.
     const TOUR_STEPS = [
         { target: 'screen', text: 'This is your Digimon. It earns XP whenever you code, and it likes being clicked.' },
@@ -523,7 +533,7 @@
         $('tour-skip').hidden = last;
         $(TOUR_STEPS[index].target).scrollIntoView({ block: 'nearest' });
         placeTourCard();
-        $('tour-next').focus({ preventScroll: true });
+        focusInPanel($('tour-next'));
     }
 
     /** Put the card under its target, or above it, or over the bottom of the view when the target fills it. */
@@ -564,7 +574,7 @@
         $('main-view').hidden = open;
         $('guide-view').hidden = !open;
         vscode.postMessage({ type: open ? 'openGuide' : 'closeGuide' });
-        (open ? $('guide-close') : $('guide-open')).focus();
+        focusInPanel(open ? $('guide-close') : $('guide-open'));
     }
 
     /** One block per line: egg to Child, then the two paths it can take, one above the other. */
