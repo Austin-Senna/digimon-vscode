@@ -198,6 +198,10 @@ button {
     background-size: 300% 400%;
 }
 
+.pet.pettable {
+    cursor: pointer;
+}
+
 .pet.egg,
 .thumb.egg {
     background-size: 300% 100%;
@@ -657,6 +661,73 @@ button {
 }
 
 .readout[hidden] {
+    display: none;
+}
+
+/* First-run tour. The target is lifted and casts the dimming shadow itself, so no cut-out overlay is needed. */
+.tour {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+}
+
+.tour-target {
+    position: relative;
+    z-index: 10;
+    border-radius: 6px;
+    outline: 2px solid var(--xp);
+    outline-offset: 4px;
+    box-shadow: 0 0 0 4px var(--vscode-sideBar-background, var(--vscode-editor-background)), 0 0 0 200vmax rgba(0, 0, 0, 0.62);
+}
+
+.tour-card {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--xp);
+    border-radius: 6px;
+    background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+    color: var(--vscode-foreground);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+.tour-card p {
+    margin: 0 0 8px;
+    line-height: 1.4;
+}
+
+.tour-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.tour-actions .caption {
+    margin-right: auto;
+}
+
+.tour-next {
+    padding: 3px 12px;
+    border: 0;
+    border-radius: 3px;
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+    font: inherit;
+    cursor: pointer;
+}
+
+.tour-next:hover {
+    background: var(--vscode-button-hoverBackground);
+}
+
+.tour-next:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: 2px;
+}
+
+.tour[hidden],
+.tour-actions [hidden] {
     display: none;
 }
 

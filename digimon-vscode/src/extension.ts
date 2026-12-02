@@ -27,7 +27,7 @@ export function activate(context: vscode.ExtensionContext): DigimonApi {
 		() => context.globalState.get(LEGACY_STATE_KEY),
 	);
 	const controller = new PetController(store);
-	const playgroundProvider = new DigimonPlaygroundProvider(context.extensionUri, controller);
+	const playgroundProvider = new DigimonPlaygroundProvider(context.extensionUri, controller, context.globalState);
 
 	context.subscriptions.push(
 		controller,
@@ -51,6 +51,7 @@ export function activate(context: vscode.ExtensionContext): DigimonApi {
 				controller.startOver();
 			}
 		}),
+		vscode.commands.registerCommand('digimon.showTour', () => showTour(controller, playgroundProvider)),
 		vscode.commands.registerCommand('digimon.openSaveFolder', () =>
 			vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(store.file))),
 		controller.onDidChange(events => events.forEach(notify)),
@@ -65,6 +66,17 @@ export function activate(context: vscode.ExtensionContext): DigimonApi {
 			.then(() => vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup'));
 	}
 	return { state: () => controller.state, game: () => controller.game };
+}
+
+async function showTour(controller: PetController,
+	provider: DigimonPlaygroundProvider,
+): Promise<void> {
+	if (controller.state.stage === 'digitama') {
+		void vscode.window.showInformationMessage('Hatch your egg first. The tour points at controls an egg does not have yet.');
+		return;
+	}
+	await vscode.commands.executeCommand(OPEN_VIEW_COMMAND);
+	provider.showTour();
 }
 
 type ShopItem = vscode.QuickPickItem & { action: () => void };

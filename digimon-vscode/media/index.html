@@ -45,7 +45,7 @@
                 <button type="button" class="stage" id="stage"></button>
             </header>
 
-            <div class="progress">
+            <div class="progress" title="XP comes from coding: edits, saves, commits, terminal commands, and Claude sessions.">
                 <div class="meter xp-meter" id="xp-meter" role="progressbar" aria-label="Progress to next level" aria-valuemin="0" aria-valuemax="100"></div>
                 <div class="progress-captions">
                     <p class="caption" id="xp-caption"></p>
@@ -60,22 +60,22 @@
                 <div class="paths" id="paths"></div>
             </section>
 
-            <dl class="meters">
-                <div>
+            <dl class="meters" id="care">
+                <div title="Fullness. It drains while you work. At zero your Digimon earns half XP and cannot evolve. Feed it meat.">
                     <dt>Fullness</dt>
                     <dd class="hearts" id="fullness"></dd>
                 </div>
             </dl>
 
-            <section class="pantry" aria-labelledby="items-heading">
+            <section class="pantry" id="pantry" aria-labelledby="items-heading">
                 <header class="section-head">
                     <h2 id="items-heading">Items</h2>
-                    <span class="caption" id="bits"></span>
+                    <span class="caption" id="bits" title="Bits are earned from coding. Spend them on meat and XP potions."></span>
                 </header>
                 <div class="items" id="items"></div>
             </section>
 
-            <section class="party" aria-labelledby="roster-heading">
+            <section class="party" id="party" aria-labelledby="roster-heading">
                 <header class="section-head">
                     <h2 id="roster-heading">Party <span class="num" id="roster-count"></span></h2>
                     <span class="caption" id="egg-caption"></span>
@@ -90,8 +90,8 @@
             </section>
 
             <footer class="history">
-                <button type="button" class="link" id="guide-open">Guide</button>
-                <span id="age"></span>
+                <button type="button" class="link" id="guide-open" title="Open the field guide: every form you have raised.">Guide</button>
+                <span id="age" title="Time VS Code has been open with this Digimon."></span>
             </footer>
         </section>
 
@@ -103,6 +103,16 @@
             <p class="caption" id="guide-count" aria-live="polite"></p>
             <div class="guide-lines" id="guide-lines"></div>
         </section>
+        <div class="tour" id="tour" role="dialog" aria-modal="true" aria-labelledby="tour-text" hidden>
+            <div class="tour-card" id="tour-card">
+                <p id="tour-text"></p>
+                <div class="tour-actions">
+                    <span class="caption" id="tour-step"></span>
+                    <button type="button" class="link" id="tour-skip">Skip</button>
+                    <button type="button" class="tour-next" id="tour-next">Next</button>
+                </div>
+            </div>
+        </div>
     </main>
 
     <script nonce="{{nonce}}" src="{{scriptUri}}"></script>

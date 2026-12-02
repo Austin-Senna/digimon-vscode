@@ -9,6 +9,9 @@ import { GameEvent, GameState, ROSTER, activeBuddy, eggProgress, isFrenzy, isPar
 import { Mood, PetState, RULES, isReadyToChoose, levelOf, mood, nextEvolutionLevel, species, unlockedForms, xpForLevel } from './model/pet';
 import { BRANCHES, Branch, LINES, STAGES, STAGE_LABELS, Stage, allSpecies, displayName, findLine, spritePath } from './model/species';
 
+/** Set once the player has finished or skipped the tour, so it is offered only once per machine. */
+export const TOUR_SEEN_KEY = 'digimon.tourSeen';
+
 type Animation = ClaudeAnimation | 'happy' | 'eat' | 'levelUp';
 
 const MOOD_LABELS: Record<Mood, string> = {
@@ -51,10 +54,13 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
     private _preview: Appearance | undefined;
     /** How many species the open field guide was last sent, or undefined while it is closed. */
     private _guideSent: number | undefined;
+    /** The tour was asked for before the view existed; it starts when the webview is ready. */
+    private _tourPending = false;
     private readonly _subscriptions: vscode.Disposable[];
 
     constructor(private readonly _extensionUri: vscode.Uri,
         private readonly _controller: PetController,
+        private readonly _memento: vscode.Memento,
     ) {
         this._subscriptions = [
             _controller.onDidChange(events => {
@@ -69,6 +75,8 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
                         this.play(animation);
                     }
                 }
+                // After the events, so a hatch scene is already playing and the tour waits for it.
+                this._offerTour();
             }),
             vscode.workspace.onDidChangeConfiguration(event => {
                 if (event.affectsConfiguration('digimon.appearance')) {
@@ -89,6 +97,14 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
             // Messages come from our own script, but validate anyway: nothing here should trust the webview.
             if (message?.type === 'ready') {
                 this._postState();
+                if (this._tourPending) {
+                    this._tourPending = false;
+                    this._postTour();
+                } else {
+                    this._offerTour();
+                }
+            } else if (message?.type === 'tourDone') {
+                void this._memento.update(TOUR_SEEN_KEY, true);
             } else if (message?.type === 'feed') {
                 this._controller.feed();
             } else if (message?.type === 'choose' && (BRANCHES as readonly unknown[]).includes(message.branch)) {
@@ -153,6 +169,26 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
             from: { spriteUri: uri(previous, from), isEgg: previous === 'digitama' },
             to: { spriteUri: uri(stage, to), name: displayName(to), stage: STAGE_LABELS[stage] },
         });
+    }
+
+    /** Replay the tour on request. */
+    showTour(): void {
+        if (this._view) {
+            this._postTour();
+        } else {
+            this._tourPending = true;
+        }
+    }
+
+    /** First run: offer the tour once there is a hatched buddy, since an egg has none of the controls it points at. */
+    private _offerTour(): void {
+        if (!this._memento.get<boolean>(TOUR_SEEN_KEY) && this._controller.state.stage !== 'digitama') {
+            this._postTour();
+        }
+    }
+
+    private _postTour(): void {
+        void this._view?.webview.postMessage({ type: 'tour' });
     }
 
     previewAppearance(appearance: Appearance | undefined): void {

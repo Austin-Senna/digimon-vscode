@@ -77,6 +77,8 @@
             evolutionScene(message);
         } else if (message.type === 'guide') {
             renderGuide(message);
+        } else if (message.type === 'tour') {
+            requestTour();
         }
     });
 
@@ -202,10 +204,19 @@
     $('guide-open').addEventListener('click', () => showGuide(true));
     $('guide-close').addEventListener('click', () => showGuide(false));
     document.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && !$('guide-view').hidden) {
+        if (event.key !== 'Escape') {
+            return;
+        }
+        if (tourStep !== null) {
+            endTour();
+        } else if (!$('guide-view').hidden) {
             showGuide(false);
         }
     });
+
+    $('tour-next').addEventListener('click', () => showTourStep(tourStep + 1));
+    $('tour-skip').addEventListener('click', endTour);
+    window.addEventListener('resize', placeTourCard);
 
     pet.addEventListener('click', () => {
         if (current && !current.isEgg && current.mood !== 'sleeping') {
@@ -384,6 +395,11 @@
         const meter = $('egg-meter');
         element.hidden = left <= 0;
         meter.classList.toggle('on-fire', left > 0);
+        const help = left > 0
+            ? 'Coding frenzy: triple XP. Egg progress is paused until it ends.'
+            : `Coding fills this bar. A full bar gives a new egg and ${Math.round(current.frenzyMs / 60_000)} minutes of triple XP.`;
+        meter.title = help;
+        $('egg-caption').title = help;
         if (left <= 0) {
             fillMeter(meter, current.nextEgg.current / current.nextEgg.target);
             caption($('egg-caption'), ['Next egg ', { num: Math.floor(current.nextEgg.current / current.nextEgg.target * 100) }, '%']);
@@ -406,7 +422,7 @@
             button.type = 'button';
             button.className = `buddy${buddy.active ? ' active' : ''}`;
             button.dataset.id = buddy.id;
-            button.title = buddy.active ? `${buddy.name} (${buddy.stage}), active` : `Switch to ${buddy.name} (${buddy.stage})`;
+            button.title = `${buddy.active ? `${buddy.name} (${buddy.stage}), active` : `Switch to ${buddy.name} (${buddy.stage})`}. Drag to reorder.`;
             button.setAttribute('aria-pressed', String(buddy.active));
             button.draggable = true;
             const thumb = document.createElement('div');
@@ -418,7 +434,9 @@
         for (let i = state.roster.length; i < state.maxBuddies; i++) {
             const empty = document.createElement('div');
             empty.className = 'buddy empty';
-            empty.setAttribute('aria-hidden', 'true');
+            empty.title = 'Empty slot. Earn an egg to fill it.';
+            empty.setAttribute('role', 'img');
+            empty.setAttribute('aria-label', empty.title);
             slots.push(empty);
         }
         $('roster').replaceChildren(...slots);
@@ -461,6 +479,81 @@
         button.title = 'Turn this egg into 2 XP potions instead';
         button.append(pixelArt(POTION_ART), document.createTextNode(' Crack into 2 potions'));
         return button;
+    }
+
+    // First-run tour: one card at a time, each pointing at a real control. The extension decides when to offer it.
+    const TOUR_STEPS = [
+        { target: 'screen', text: 'This is your Digimon. It earns XP whenever you code, and it likes being clicked.' },
+        { target: 'care', text: 'It gets hungry while you work. With no hearts left it earns half XP, so keep it fed.' },
+        { target: 'pantry', text: 'Coding earns bits. Meat refills a heart. XP potions give a quick boost.' },
+        { target: 'party', text: 'Coding also fills the egg bar. Each egg is a new buddy, plus a burst of triple XP.' },
+        { target: 'guide-open', text: "The Guide tracks every form you have raised. That's it. Go write some code." },
+    ];
+    let tourStep = null;
+    let tourWaiting = false;
+
+    /** Start the tour, or hold it until there is a hatched buddy on screen and no evolution scene in the way. */
+    function requestTour() {
+        if (tourStep !== null) {
+            return;
+        }
+        tourWaiting = !current || current.isEgg || sceneRunning;
+        if (tourWaiting) {
+            return;
+        }
+        showGuide(false);
+        $('tour').hidden = false;
+        $('screen').inert = true;
+        $('main-view').inert = true;
+        showTourStep(0);
+    }
+
+    function showTourStep(index) {
+        document.querySelector('.tour-target')?.classList.remove('tour-target');
+        if (index >= TOUR_STEPS.length) {
+            endTour();
+            return;
+        }
+        tourStep = index;
+        const last = index === TOUR_STEPS.length - 1;
+        $(TOUR_STEPS[index].target).classList.add('tour-target');
+        $('tour-text').textContent = TOUR_STEPS[index].text;
+        caption($('tour-step'), [{ num: index + 1 }, ' of ', { num: TOUR_STEPS.length }]);
+        $('tour-next').textContent = last ? 'Done' : 'Next';
+        $('tour-skip').hidden = last;
+        $(TOUR_STEPS[index].target).scrollIntoView({ block: 'nearest' });
+        placeTourCard();
+        $('tour-next').focus({ preventScroll: true });
+    }
+
+    /** Put the card under its target, or above it, or over the bottom of the view when the target fills it. */
+    function placeTourCard() {
+        if (tourStep === null) {
+            return;
+        }
+        const gap = 8;
+        const card = $('tour-card');
+        const target = $(TOUR_STEPS[tourStep].target).getBoundingClientRect();
+        const height = card.offsetHeight;
+        let top = window.innerHeight - height - gap;
+        if (target.bottom + gap + height <= window.innerHeight) {
+            top = target.bottom + gap;
+        } else if (target.top - gap - height >= 0) {
+            top = target.top - gap - height;
+        }
+        card.style.top = `${Math.max(gap, top)}px`;
+    }
+
+    function endTour() {
+        if (tourStep === null) {
+            return;
+        }
+        tourStep = null;
+        document.querySelector('.tour-target')?.classList.remove('tour-target');
+        $('tour').hidden = true;
+        $('screen').inert = false;
+        $('main-view').inert = false;
+        vscode.postMessage({ type: 'tourDone' });
     }
 
     /** Swap everything under the screen for the field guide, or back. */
@@ -524,6 +617,9 @@
         pet.style.backgroundImage = `url('${state.spriteUri}')`;
         pet.classList.toggle('egg', state.isEgg);
         pet.setAttribute('aria-label', state.name);
+        const pettable = !state.isEgg && state.mood !== 'sleeping';
+        pet.classList.toggle('pettable', pettable);
+        pet.title = pettable ? 'Click to pet' : '';
         device.classList.toggle('egg', state.isEgg);
         screen.classList.toggle('sleeping', state.mood === 'sleeping');
 
@@ -534,7 +630,7 @@
         $('name').textContent = state.name;
         $('stage').textContent = state.stage;
         $('stage').disabled = !state.canChangeForm;
-        $('stage').title = state.canChangeForm ? 'Change form' : '';
+        $('stage').title = state.canChangeForm ? 'Change form' : `${state.stage} stage. More forms unlock as it evolves.`;
 
         device.dataset.screen = state.appearance.screen;
         renderProgress(state);
@@ -616,6 +712,9 @@
             sceneRunning = false;
             pet.style.visibility = '';
             play('happy');
+            if (tourWaiting) {
+                requestTour();
+            }
         }, 3900);
     }
 

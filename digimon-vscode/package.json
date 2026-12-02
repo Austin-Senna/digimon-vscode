@@ -58,6 +58,11 @@
         "category": "Digimon"
       },
       {
+        "command": "digimon.showTour",
+        "title": "Show Tour",
+        "category": "Digimon"
+      },
+      {
         "command": "digimon.chooseEvolution",
         "title": "Choose Evolution",
         "category": "Digimon"
