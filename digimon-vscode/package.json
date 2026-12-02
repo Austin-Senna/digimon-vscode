@@ -193,6 +193,15 @@
         }
       ]
     },
+    "icons": {
+      "digimon-digivice": {
+        "description": "Digivice",
+        "default": {
+          "fontPath": "resources/digimon-icons.woff",
+          "fontCharacter": "\\E001"
+        }
+      }
+    },
     "menus": {
       "view/title": [
         {

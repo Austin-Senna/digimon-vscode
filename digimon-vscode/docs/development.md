@@ -7,6 +7,7 @@ npm run test:unit        # model tests, plain mocha, no VS Code needed
 npm test                 # full suite inside a downloaded VS Code
 npm run docs:evolutions  # regenerate docs/evolution-lines.md after editing species.ts
 cd claude-hook && uv run pytest  # hook script tests
+uv run --with fonttools scripts/build_icon_font.py  # rebuild the status bar icon font after editing its pixels
 ```
 
 Press `F5` in VS Code to launch an Extension Development Host.
