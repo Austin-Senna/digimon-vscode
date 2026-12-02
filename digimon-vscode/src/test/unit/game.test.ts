@@ -1,9 +1,9 @@
 import * as assert from 'assert';
 import {
-    GAME_VERSION, GameState, ROSTER, activeBuddy, buyPotion, chooseEgg, crackEgg, drinkPotion, createGame, eggOffer, eggProgress, feedGame, isFrenzy, isPartyFull, migrateFromPet, parseGame, setGameForm,
+    GAME_VERSION, GameState, ROSTER, activeBuddy, buyPotion, chooseEgg, crackEgg, drinkPotion, chooseGameBranch, createGame, eggOffer, eggProgress, feedGame, isFrenzy, isPartyFull, migrateFromPet, parseGame, setGameForm,
     recordGameActivity, releaseBuddy, reorderBuddies, switchBuddy, tickGame,
 } from '../../model/game';
-import { FOODS, RULES, createEgg, levelOf } from '../../model/pet';
+import { RULES, createEgg, levelOf, xpForLevel } from '../../model/pet';
 import { LINES } from '../../model/species';
 
 const MINUTE = 60_000;
@@ -67,30 +67,31 @@ suite('game', () => {
     test('a starving pet still earns bits, so it can never get stuck', () => {
         const broke = game({ bits: 0 });
         const starving = { ...broke, buddies: [{ ...activeBuddy(broke), stage: 'child' as const, fullness: 0 }] };
-        const { state } = earn(starving, ROSTER.foodPrices.meat);
-        const prompts = ROSTER.foodPrices.meat / RULES.effortPerActivity.prompt;
+        const { state } = earn(starving, ROSTER.meatPrice);
+        const prompts = ROSTER.meatPrice / RULES.effortPerActivity.prompt;
         assert.strictEqual(activeBuddy(state).xp, prompts * RULES.xpPerActivity.prompt * RULES.starvingXpMultiplier, 'half XP while starving');
-        const fed = feedGame(state, 'meat').state;
-        assert.strictEqual(activeBuddy(fed).fullness, FOODS.meat.fullness);
+        const fed = feedGame(state).state;
+        assert.strictEqual(activeBuddy(fed).fullness, RULES.meatFullness);
     });
 
     test('buying food spends its price and never touches XP', () => {
         const base = game();
-        const hungry = { ...base, buddies: [{ ...activeBuddy(base), stage: 'child' as const, fullness: 10, energy: 10, xp: 500 }] };
-        const fed = feedGame(hungry, 'sirloin').state;
-        assert.strictEqual(fed.bits, ROSTER.startingBits - ROSTER.foodPrices.sirloin);
+        const hungry = { ...base, buddies: [{ ...activeBuddy(base), stage: 'child' as const, fullness: 10, xp: 500 }] };
+        const fed = feedGame(hungry).state;
+        assert.strictEqual(fed.bits, ROSTER.startingBits - 100);
+        assert.strictEqual(activeBuddy(fed).fullness, 35);
         assert.strictEqual(activeBuddy(fed).xp, 500);
     });
 
     test('food you cannot afford is not bought', () => {
-        const poor = game({ bits: ROSTER.foodPrices.meat - 1 });
+        const poor = game({ bits: ROSTER.meatPrice - 1 });
         const hungry = { ...poor, buddies: [{ ...activeBuddy(poor), stage: 'child' as const, fullness: 10 }] };
-        assert.deepStrictEqual(feedGame(hungry, 'meat'), { state: hungry, events: [{ kind: 'cannotAfford', food: 'meat' }] });
+        assert.deepStrictEqual(feedGame(hungry), { state: hungry, events: [{ kind: 'cannotAfford' }] });
     });
 
     test('a refused food is not charged', () => {
         const full = game({ buddies: [{ ...activeBuddy(game()), stage: 'child' }] });
-        assert.strictEqual(feedGame(full, 'meat').state.bits, ROSTER.startingBits);
+        assert.strictEqual(feedGame(full).state.bits, ROSTER.startingBits);
     });
 
     test('version 2 saves refund their food as bits', () => {
@@ -295,6 +296,21 @@ suite('game', () => {
         assert.strictEqual(parseGame({ ...state, frenzyUntil: 'soon' })!.frenzyUntil, 0);
     });
 
+    test('a starving buddy from a version 7 save earns half XP, not a quarter', () => {
+        const base = game();
+        const { seen: _seen, ...rest } = base;
+        const v7 = { ...rest, version: 7, buddies: [{ ...activeBuddy(base), stage: 'child', form: 'child', xp: xpForLevel(12), fullness: 0, energy: 0 }] };
+        const loaded = parseGame(v7)!;
+        assert.strictEqual(loaded.version, 8);
+        assert.strictEqual(levelOf(activeBuddy(loaded).xp), 12);
+        const after = recordGameActivity(loaded, 'commit', T0 + MINUTE).state;
+        assert.strictEqual(activeBuddy(after).xp - activeBuddy(loaded).xp, 15);
+    });
+
+    test('a save from a newer version is refused', () => {
+        assert.strictEqual(parseGame({ ...game(), version: GAME_VERSION + 1 }), undefined);
+    });
+
     test('buying a potion costs 1,000 bits and stocks it', () => {
         const { state, events } = buyPotion(game({ bits: 1_000 }));
         assert.strictEqual(state.bits, 0);
@@ -309,13 +325,12 @@ suite('game', () => {
         assert.deepStrictEqual(events, [{ kind: 'cannotAffordPotion' }]);
     });
 
-    test('a potion gives the active buddy a flat 1,000 XP, even exhausted, at no energy cost', () => {
+    test('a potion gives the active buddy a flat 1,000 XP, even starving', () => {
         const base = hatchedGame({ potions: 1 });
-        const tired = { ...base, buddies: [{ ...activeBuddy(base), energy: 0 }] };
-        const { state, events } = drinkPotion(tired);
+        const starving = { ...base, buddies: [{ ...activeBuddy(base), fullness: 0 }] };
+        const { state, events } = drinkPotion(starving);
         assert.strictEqual(state.potions, 0);
         assert.strictEqual(activeBuddy(state).xp, 1_000);
-        assert.strictEqual(activeBuddy(state).energy, 0);
         assert.strictEqual(events[0].kind, 'drankPotion');
     });
 
@@ -390,5 +405,66 @@ suite('game', () => {
         assert.strictEqual(state, later);
         assert.deepStrictEqual(events, []);
         assert.strictEqual(crackEgg(later, ['piyomon', 'palmon']).state.potions, ROSTER.potionsPerEgg);
+    });
+
+    /** An Agumon raised with potions until it has chosen `branch` and reached Adult. */
+    function raisedToAdult(branch: 'good' | 'bad'): GameState {
+        let current = game({ potions: 20 });
+        while (activeBuddy(current).stage !== 'adult') {
+            const drunk = drinkPotion(current).state;
+            current = chooseGameBranch(drunk, branch).state;
+        }
+        return current;
+    }
+
+    test('a new game has seen its egg', () => {
+        assert.deepStrictEqual(game().seen, ['Agu_Digitama']);
+    });
+
+    test('hatching, evolving and choosing a path add to the guide in order', () => {
+        assert.deepStrictEqual(raisedToAdult('good').seen, ['Agu_Digitama', 'Zurumon', 'Koromon', 'Agumon', 'Greymon']);
+    });
+
+    test('choosing an egg adds it to the guide', () => {
+        const offered = game({ eggOffers: [['gabumon', 'piyomon']] });
+        assert.deepStrictEqual(chooseEgg(offered, 'gabumon', T0).state.seen, ['Agu_Digitama', 'Gabu_Digitama']);
+    });
+
+    test('changing form adds nothing to the guide', () => {
+        const adult = raisedToAdult('good');
+        assert.strictEqual(setGameForm(adult, 'babyII').state.seen, adult.seen);
+    });
+
+    test('releasing a buddy keeps what it showed', () => {
+        const two = chooseEgg(game({ eggOffers: [['gabumon', 'piyomon']] }), 'gabumon', T0).state;
+        assert.deepStrictEqual(releaseBuddy(two, two.buddies[1].id).state.seen, ['Agu_Digitama', 'Gabu_Digitama']);
+    });
+
+    test('a species shared by two lines is recorded once', () => {
+        // Plotmon and Lopmon share their dark path from Adult on.
+        const base = game();
+        const dark = (lineId: string, id: string) => ({ ...activeBuddy(base), id, lineId, stage: 'adult' as const, form: 'adult' as const, branch: 'bad' as const });
+        const { seen: _seen, ...rest } = base;
+        const loaded = parseGame({ ...rest, version: 7, buddies: [dark('plotmon', 'b1'), dark('lopmon', 'b2')] })!;
+        assert.strictEqual(loaded.seen.filter(name => name === 'BlackTailmon').length, 1);
+        assert.strictEqual(new Set(loaded.seen).size, loaded.seen.length);
+    });
+
+    test('saves before the guide are backfilled from the party', () => {
+        const base = game();
+        const { seen: _seen, ...rest } = base;
+        const v7 = { ...rest, version: 7, buddies: [{ ...activeBuddy(base), stage: 'perfect', form: 'child', branch: 'bad' }] };
+        assert.deepStrictEqual(parseGame(v7)!.seen, ['Agu_Digitama', 'Zurumon', 'Koromon', 'Agumon', 'Tyrannomon', 'SkullGreymon']);
+    });
+
+    test('a malformed guide is rebuilt, not fatal', () => {
+        for (const seen of [undefined, 'x', { a: 1 }, [1, 'Nope', 'Greymon', 'Greymon']]) {
+            const loaded = parseGame({ ...game(), seen })!;
+            assert.ok(loaded, JSON.stringify(seen));
+            assert.ok(loaded.seen.includes('Agu_Digitama'));
+            assert.strictEqual(new Set(loaded.seen).size, loaded.seen.length);
+            assert.ok(!loaded.seen.some(name => typeof name !== 'string' || name === 'Nope'));
+        }
+        assert.deepStrictEqual(parseGame({ ...game(), seen: ['Greymon', 'Greymon'] })!.seen, ['Greymon', 'Agu_Digitama']);
     });
 });

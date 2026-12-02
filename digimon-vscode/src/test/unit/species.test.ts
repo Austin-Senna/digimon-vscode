@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
 import { renderEvolutionLines } from '../../model/evolutionDoc';
-import { BRANCHES, LINES, STAGES, displayName, speciesFor, spritePath } from '../../model/species';
+import { BRANCHES, LINES, STAGES, allSpecies, displayName, speciesFor, spritePath } from '../../model/species';
 
 const EXTENSION_ROOT = path.resolve(__dirname, '..', '..', '..');
 
@@ -37,5 +37,15 @@ suite('species', () => {
         assert.strictEqual(displayName('Gabumon_X'), 'Gabumon X');
         assert.strictEqual(displayName('Agu_Digitama'), 'Agu Digitama');
         assert.strictEqual(displayName('Agumon'), 'Agumon');
+    });
+
+    test('the guide lists each species once, eggs included', () => {
+        const all = allSpecies();
+        assert.strictEqual(new Set(all).size, all.length);
+        assert.strictEqual(all.length, 125);
+        assert.deepStrictEqual(all.slice(0, 10), ['Agu_Digitama', 'Zurumon', 'Koromon', 'Agumon', 'Greymon', 'MetalGreymon', 'WarGreymon', 'Tyrannomon', 'SkullGreymon', 'BlackWarGreymon']);
+        for (const shared of ['Woodmon', 'BlackTailmon', 'YukimiBotamon', 'LadyDevimon', 'Lilithmon']) {
+            assert.strictEqual(all.filter(name => name === shared).length, 1, shared);
+        }
     });
 });

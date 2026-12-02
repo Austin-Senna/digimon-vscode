@@ -6,15 +6,19 @@ import { Appearance, resolveAppearance } from './appearance';
 import { ClaudeAnimation, ClaudeListener } from './claude/bridge';
 import { ClaudeStatus } from './claude/events';
 import { GameEvent, GameState, ROSTER, activeBuddy, eggProgress, isFrenzy, isPartyFull } from './model/game';
-import { FOODS, FoodKind, Mood, PetState, RULES, isReadyToChoose, levelOf, mood, nextEvolutionLevel, species, unlockedForms, xpForLevel } from './model/pet';
-import { BRANCHES, Branch, STAGES, STAGE_LABELS, Stage, displayName, findLine, spritePath } from './model/species';
+import { Mood, PetState, RULES, isReadyToChoose, levelOf, mood, nextEvolutionLevel, species, unlockedForms, xpForLevel } from './model/pet';
+import { GuideFeed } from './guide';
+import { TourOffer } from './tour';
+import { BRANCHES, Branch, LINES, STAGES, STAGE_LABELS, Stage, allSpecies, displayName, findLine, spritePath } from './model/species';
+
+/** Set once the player has finished or skipped the tour, so it is offered only once per machine. */
+export const TOUR_SEEN_KEY = 'digimon.tourSeen';
 
 type Animation = ClaudeAnimation | 'happy' | 'eat' | 'levelUp';
 
 const MOOD_LABELS: Record<Mood, string> = {
     sleeping: 'Sleeping',
     starving: 'Starving',
-    exhausted: 'Exhausted, take a break',
     hungry: 'Hungry',
     happy: 'Happy',
 };
@@ -50,11 +54,15 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
     private _claudeWaiting = 0;
     /** Shown instead of the saved appearance while the Customize picker is open. */
     private _preview: Appearance | undefined;
+    private readonly _guide = new GuideFeed();
+    private readonly _tour: TourOffer;
     private readonly _subscriptions: vscode.Disposable[];
 
     constructor(private readonly _extensionUri: vscode.Uri,
         private readonly _controller: PetController,
+        private readonly _memento: vscode.Memento,
     ) {
+        this._tour = new TourOffer(() => this._memento.get<boolean>(TOUR_SEEN_KEY, false));
         this._subscriptions = [
             _controller.onDidChange(events => {
                 this._postState();
@@ -67,6 +75,10 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
                     if (animation) {
                         this.play(animation);
                     }
+                }
+                // After the events, so a hatch scene is already playing and the tour waits for it.
+                if (this._tour.changed(this._hatched())) {
+                    this._postTour();
                 }
             }),
             vscode.workspace.onDidChangeConfiguration(event => {
@@ -88,8 +100,13 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
             // Messages come from our own script, but validate anyway: nothing here should trust the webview.
             if (message?.type === 'ready') {
                 this._postState();
-            } else if (message?.type === 'feed' && typeof message.food === 'string' && Object.hasOwn(FOODS, message.food)) {
-                this._controller.feed(message.food as FoodKind);
+                if (this._tour.pageReady(this._hatched())) {
+                    this._postTour();
+                }
+            } else if (message?.type === 'tourDone') {
+                void this._memento.update(TOUR_SEEN_KEY, true);
+            } else if (message?.type === 'feed') {
+                this._controller.feed();
             } else if (message?.type === 'choose' && (BRANCHES as readonly unknown[]).includes(message.branch)) {
                 this._controller.choose(message.branch as Branch);
             } else if (message?.type === 'focusClaude') {
@@ -106,12 +123,25 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
                 void vscode.commands.executeCommand('digimon.crackEgg');
             } else if (message?.type === 'changeForm') {
                 void vscode.commands.executeCommand('digimon.changeForm');
+            } else if (message?.type === 'openGuide') {
+                this._postGuide();
+            } else if (message?.type === 'closeGuide') {
+                this._guide.close();
             } else if (message?.type === 'reorder' && Array.isArray(message.ids) && message.ids.every((id: unknown) => typeof id === 'string')) {
                 this._controller.reorder(message.ids as string[]);
             }
         });
+        webviewView.onDidChangeVisibility(() => {
+            if (!webviewView.visible) {
+                // The page is discarded while hidden and comes back with the guide closed.
+                this._guide.close();
+                this._tour.pageGone();
+            }
+        });
         webviewView.onDidDispose(() => {
+            this._tour.pageGone();
             this._view = undefined;
+            this._guide.close();
         });
     }
 
@@ -149,6 +179,21 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
         });
     }
 
+    /** Replay the tour on request. */
+    showTour(): void {
+        if (this._tour.replay()) {
+            this._postTour();
+        }
+    }
+
+    private _hatched(): boolean {
+        return this._controller.state.stage !== 'digitama';
+    }
+
+    private _postTour(): void {
+        void this._view?.webview.postMessage({ type: 'tour' });
+    }
+
     previewAppearance(appearance: Appearance | undefined): void {
         this._preview = appearance;
         this._postState();
@@ -178,7 +223,6 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
             moodLabel: ready && currentMood !== 'sleeping' ? 'Ready to digivolve' : MOOD_LABELS[currentMood],
             choice: ready ? this._choice(view.webview, state) : null,
             fullness: state.fullness / RULES.maxFullness,
-            energy: state.energy / RULES.maxEnergy,
             level: levelOf(state.xp),
             levelXp: Math.floor(state.xp - xpForLevel(levelOf(state.xp))),
             levelXpNeeded: xpForLevel(levelOf(state.xp) + 1) - xpForLevel(levelOf(state.xp)),
@@ -195,12 +239,7 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
             potionXp: ROSTER.potionXp,
             frenzyMsLeft: isFrenzy(game, now) ? game.frenzyUntil - now : 0,
             frenzyMs: ROSTER.frenzyMs,
-            food: (Object.keys(FOODS) as FoodKind[]).map(kind => ({
-                kind,
-                name: FOODS[kind].name,
-                price: ROSTER.foodPrices[kind],
-                effect: foodEffect(kind),
-            })),
+            meatPrice: ROSTER.meatPrice,
             nextEgg: eggProgress(game),
             roster: game.buddies.map(buddy => ({
                 id: buddy.id,
@@ -214,6 +253,41 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
             eggOffer: this._eggOffer(view.webview, game),
             eggsWaiting: game.eggOffers.length,
             partyFull: isPartyFull(game),
+        });
+        if (this._guide.stale(game.seen)) {
+            this._postGuide();
+        }
+    }
+
+    /**
+     * The field guide: every line's forms, with the ones never raised left unnamed. Sent when the guide opens and
+     * again when it gains a species, not with every state, since it carries a sprite for every form.
+     */
+    private _postGuide(): void {
+        const webview = this._view?.webview;
+        if (!webview) {
+            return;
+        }
+        const game = this._controller.game;
+        const seen = new Set(game.seen);
+        const entry = (stage: Stage, name: string) => ({
+            name: seen.has(name) ? displayName(name) : '???',
+            stage: STAGE_LABELS[stage],
+            spriteUri: webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, ...spritePath(stage, name))).toString(),
+            seen: seen.has(name),
+            isEgg: stage === 'digitama',
+        });
+        const late = (forms: readonly string[]) => forms.map((name, i) => entry(LATE_STAGES[i], name));
+        this._guide.sent(game.seen);
+        void webview.postMessage({
+            type: 'guide',
+            seen: game.seen.length,
+            total: allSpecies().length,
+            lines: LINES.map(line => ({
+                base: [entry('digitama', line.digitama), entry('babyI', line.babyI), entry('babyII', line.babyII), entry('child', line.child)],
+                good: late(line.good),
+                bad: late(line.bad),
+            })),
         });
     }
 
@@ -278,17 +352,11 @@ export class DigimonPlaygroundProvider implements vscode.WebviewViewProvider, Cl
     }
 }
 
+const LATE_STAGES: readonly Stage[] = ['adult', 'perfect', 'ultimate'];
+
 export function savedAppearance(): Appearance {
     const config = vscode.workspace.getConfiguration('digimon.appearance');
     return resolveAppearance(config.get('screen'));
-}
-
-function foodEffect(kind: FoodKind): string {
-    const { fullness, energy } = FOODS[kind];
-    if (fullness >= RULES.maxFullness && energy >= RULES.maxEnergy) {
-        return 'Refills fullness and energy';
-    }
-    return [fullness > 0 && `+${fullness} fullness`, energy > 0 && `+${energy} energy`].filter(Boolean).join(', ');
 }
 
 function formatDuration(ms: number): string {

@@ -7,7 +7,7 @@ import { trackActivity } from './activity';
 import { connectClaude } from './claude/bridge';
 import { registerClaudeInstall } from './claude/install';
 import { GameEvent, GameState, ROSTER, isPartyFull } from './model/game';
-import { FOODS, FoodKind, PetState, isReadyToChoose, species, speciesAt, unlockedForms } from './model/pet';
+import { PetState, isReadyToChoose, species, speciesAt, unlockedForms } from './model/pet';
 import { OPEN_VIEW_COMMAND, createStatusBar } from './statusBar';
 import { BRANCHES, STAGE_LABELS, displayName, findLine } from './model/species';
 import { GameStore } from './store';
@@ -27,7 +27,7 @@ export function activate(context: vscode.ExtensionContext): DigimonApi {
 		() => context.globalState.get(LEGACY_STATE_KEY),
 	);
 	const controller = new PetController(store);
-	const playgroundProvider = new DigimonPlaygroundProvider(context.extensionUri, controller);
+	const playgroundProvider = new DigimonPlaygroundProvider(context.extensionUri, controller, context.globalState);
 
 	context.subscriptions.push(
 		controller,
@@ -44,13 +44,14 @@ export function activate(context: vscode.ExtensionContext): DigimonApi {
 		vscode.commands.registerCommand('digimon.startOver', async () => {
 			const choice = await vscode.window.showWarningMessage(
 				'Start over with a single new Digitama?',
-				{ modal: true, detail: 'Every buddy, food item, and milestone is lost for good.' },
+				{ modal: true, detail: 'Every buddy, your bits and potions, and your field guide are lost for good.' },
 				'Start Over',
 			);
 			if (choice === 'Start Over') {
 				controller.startOver();
 			}
 		}),
+		vscode.commands.registerCommand('digimon.showTour', () => showTour(controller, playgroundProvider)),
 		vscode.commands.registerCommand('digimon.openSaveFolder', () =>
 			vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(store.file))),
 		controller.onDidChange(events => events.forEach(notify)),
@@ -67,21 +68,31 @@ export function activate(context: vscode.ExtensionContext): DigimonApi {
 	return { state: () => controller.state, game: () => controller.game };
 }
 
+async function showTour(controller: PetController,
+	provider: DigimonPlaygroundProvider,
+): Promise<void> {
+	if (controller.state.stage === 'digitama') {
+		void vscode.window.showInformationMessage('Hatch your egg first. The tour points at controls an egg does not have yet.');
+		return;
+	}
+	await vscode.commands.executeCommand(OPEN_VIEW_COMMAND);
+	provider.showTour();
+}
+
 type ShopItem = vscode.QuickPickItem & { action: () => void };
 
 async function shop(controller: PetController): Promise<void> {
 	const game = controller.game;
 	const short = (price: number) => game.bits < price ? ' (not enough bits)' : '';
-	const items: ShopItem[] = (Object.keys(FOODS) as FoodKind[]).map(kind => ({
-		label: FOODS[kind].name,
-		description: `${ROSTER.foodPrices[kind]} bits${short(ROSTER.foodPrices[kind])}`,
-		action: () => controller.feed(kind),
-	}));
-	items.push({
+	const items: ShopItem[] = [{
+		label: 'Meat',
+		description: `${ROSTER.meatPrice} bits, +1 heart${short(ROSTER.meatPrice)}`,
+		action: () => controller.feed(),
+	}, {
 		label: 'XP Potion',
 		description: `${ROSTER.potionPrice.toLocaleString()} bits, +${ROSTER.potionXp.toLocaleString()} XP${short(ROSTER.potionPrice)}`,
 		action: () => controller.buyPotion(),
-	});
+	}];
 	if (game.potions > 0) {
 		items.push({ label: 'Drink XP Potion', description: `${game.potions} owned`, action: () => controller.drinkPotion() });
 	}
@@ -270,9 +281,6 @@ function notify(event: GameEvent): void {
 			break;
 		case 'frenzyStarted':
 			void vscode.window.showInformationMessage('Coding frenzy! Triple XP for 30 minutes.');
-			break;
-		case 'exhausted':
-			void vscode.window.showInformationMessage('Your Digimon is exhausted. It earns half XP until you both take a break.');
 			break;
 	}
 }

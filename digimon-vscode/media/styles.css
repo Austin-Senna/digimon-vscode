@@ -7,7 +7,7 @@
 
 :root {
     --heart: #e5484d;
-    --energy: #e8b931;
+    --warn: #e8b931;
     --xp: #5fb3d9;
     --meat: #d9774b;
     --empty: color-mix(in srgb, var(--vscode-foreground) 16%, transparent);
@@ -165,7 +165,7 @@ button {
 }
 
 .screen[data-claude="waiting"] .claude-status {
-    color: var(--energy);
+    color: var(--warn);
     opacity: 1;
     animation: blink 1.2s steps(2, jump-none) infinite;
 }
@@ -196,6 +196,10 @@ button {
     background-repeat: no-repeat;
     /* 3x4 grid of 16px frames; the image is set from script.js. */
     background-size: 300% 400%;
+}
+
+.pet.pettable {
+    cursor: pointer;
 }
 
 .pet.egg,
@@ -307,7 +311,7 @@ button {
     color: var(--vscode-descriptionForeground);
 }
 
-/* Segmented pixel meters, shared by XP, energy, and the reward milestones. */
+/* Segmented pixel meters, shared by XP and the egg bar. */
 .meter {
     display: flex;
     gap: 2px;
@@ -326,8 +330,6 @@ button {
 }
 
 .xp-meter { --meter: var(--xp); }
-.energy-meter { --meter: var(--energy); }
-.energy-meter span { height: 12px; }
 .reward-meter { margin-top: 8px; }
 .reward-meter span { height: 4px; }
 #egg-meter { --meter: var(--xp); }
@@ -514,7 +516,7 @@ button {
 }
 
 .item:not(:disabled) .badge {
-    color: var(--energy);
+    color: var(--warn);
 }
 
 /* Buying a potion is its own small button so a click on the tile never spends bits by surprise. */
@@ -621,20 +623,153 @@ button {
 }
 
 .waiting {
-    color: var(--energy);
+    color: var(--warn);
 }
 
 .history {
     display: flex;
-    justify-content: flex-end;
+    align-items: baseline;
+    justify-content: space-between;
     color: var(--vscode-descriptionForeground);
     font-size: 12px;
 }
 
+.link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--vscode-textLink-foreground);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.link:hover {
+    text-decoration: underline;
+}
+
+.link:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: 2px;
+}
+
+/* An egg has no meters or age yet, but the guide stays reachable. */
 .device.egg .meters,
-.device.egg .history,
+.device.egg #age,
 .device:not(.egg) .hint {
     display: none;
+}
+
+.readout[hidden] {
+    display: none;
+}
+
+/* First-run tour. The target is lifted and casts the dimming shadow itself, so no cut-out overlay is needed. */
+.tour {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+}
+
+.tour-target {
+    position: relative;
+    z-index: 10;
+    border-radius: 6px;
+    outline: 2px solid var(--xp);
+    outline-offset: 4px;
+    box-shadow: 0 0 0 4px var(--vscode-sideBar-background, var(--vscode-editor-background)), 0 0 0 200vmax rgba(0, 0, 0, 0.62);
+}
+
+.tour-card {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--xp);
+    border-radius: 6px;
+    background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+    color: var(--vscode-foreground);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+.tour-card p {
+    margin: 0 0 8px;
+    line-height: 1.4;
+}
+
+.tour-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.tour-actions .caption {
+    margin-right: auto;
+}
+
+.tour-next {
+    padding: 3px 12px;
+    border: 0;
+    border-radius: 3px;
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+    font: inherit;
+    cursor: pointer;
+}
+
+.tour-next:hover {
+    background: var(--vscode-button-hoverBackground);
+}
+
+.tour-next:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: 2px;
+}
+
+.tour[hidden],
+.tour-actions [hidden] {
+    display: none;
+}
+
+/* Field guide: each line is egg to Child, then its two late paths stacked in the last three columns. */
+.guide-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.guide-line {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 3px;
+    padding: 4px;
+    border-radius: 6px;
+    background: var(--lcd);
+}
+
+.guide-entry {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+}
+
+.guide-entry .thumb,
+.silhouette {
+    width: min(32px, 100%);
+    aspect-ratio: 1;
+}
+
+.silhouette {
+    background: var(--lcd-ink);
+    opacity: 0.3;
+    image-rendering: pixelated;
+    -webkit-mask: var(--sprite) 0 0 / 300% 400% no-repeat;
+    mask: var(--sprite) 0 0 / 300% 400% no-repeat;
+}
+
+.silhouette.egg {
+    -webkit-mask-size: 300% 100%;
+    mask-size: 300% 100%;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -645,7 +780,7 @@ button {
     }
 }
 
-/* Floating reaction icons (hearts, meat, sweat), level-up text, and sparkles. */
+/* Floating reaction icons (hearts, meat), level-up text, and sparkles. */
 .fx {
     position: absolute;
     inset: 0;

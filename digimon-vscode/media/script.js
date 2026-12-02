@@ -21,24 +21,13 @@
     const MOOD_ANIMATIONS = {
         sleeping: 'sleep',
         starving: 'sad',
-        exhausted: 'sad',
         hungry: 'idle',
         happy: 'idle',
     };
     // 8x8 pixel art, one character per pixel; '.' is transparent.
-    const FOOD_ART = {
-        meat: {
-            palette: { r: '#c8553d', d: '#8f3a2a', w: '#f2efe6' },
-            rows: ['...rrrr.', '..rrrrrr', '.rrrrrrd', '.rrrrrdd', '..rrrdd.', '.ww.dd..', 'www.....', '.w......'],
-        },
-        vitamin: {
-            palette: { k: '#9aa0a6', g: '#6fb7e0', y: '#e8b931' },
-            rows: ['...kk...', '...kk...', '..gggg..', '.gggggg.', '.gyyyyg.', '.gyyyyg.', '.gggggg.', '..gggg..'],
-        },
-        sirloin: {
-            palette: { r: '#b5473a', d: '#7d2f27', w: '#f0d5c8' },
-            rows: ['........', '.rrrrr..', 'rrwrrrr.', 'rrrrwrrd', 'rwrrrrrd', '.rrrrrd.', '..dddd..', '........'],
-        },
+    const MEAT_ART = {
+        palette: { r: '#c8553d', d: '#8f3a2a', w: '#f2efe6' },
+        rows: ['...rrrr.', '..rrrrrr', '.rrrrrrd', '.rrrrrdd', '..rrrdd.', '.ww.dd..', 'www.....', '.w......'],
     };
     const POTION_ART = {
         palette: { k: '#9aa0a6', g: '#d8e6f0', p: '#a970e0', l: '#d2b0f5' },
@@ -53,10 +42,9 @@
     const BUDDY_TYPE = 'application/x-digimon-buddy';
     // Reactions float up from the pet as small pixel icons.
     const HEART_ART = { palette: { r: '#e5484d' }, rows: ['.rr.rr.', 'rrrrrrr', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...'] };
-    const SWEAT_ART = { palette: { b: '#7fb2e5', w: '#e6f3ff' }, rows: ['..b..', '..b..', '.bbb.', 'bbwbb', 'bbbbb', '.bbb.'] };
     const MOOD_REACTION_EVERY_MS = 14000;
     const HEARTS = 4;
-    const SEGMENTS = { 'xp-meter': 24, energy: 8, 'egg-meter': 20 };
+    const SEGMENTS = { 'xp-meter': 24, 'egg-meter': 20 };
     const FRAME_MS = 500;
     const TRANSIENT_MS = 2000;
     const SIZE_PX = 64;
@@ -87,6 +75,10 @@
             play(message.animation);
         } else if (message.type === 'evolve') {
             evolutionScene(message);
+        } else if (message.type === 'guide') {
+            renderGuide(message);
+        } else if (message.type === 'tour') {
+            requestTour();
         }
     });
 
@@ -114,7 +106,7 @@
         event.dataTransfer.effectAllowed = 'move';
     });
 
-    // Drop food or a potion on the screen to use it, exactly like clicking it.
+    // Drop meat or a potion on the screen to use it, exactly like clicking it.
     screen.addEventListener('dragover', event => {
         if (event.dataTransfer.types.includes(ITEM_TYPE)) {
             event.preventDefault();
@@ -209,6 +201,23 @@
         vscode.postMessage({ type: 'reorder', ids });
     });
 
+    $('guide-open').addEventListener('click', () => showGuide(true));
+    $('guide-close').addEventListener('click', () => showGuide(false));
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') {
+            return;
+        }
+        if (tourStep !== null) {
+            endTour();
+        } else if (!$('guide-view').hidden) {
+            showGuide(false);
+        }
+    });
+
+    $('tour-next').addEventListener('click', () => showTourStep(tourStep + 1));
+    $('tour-skip').addEventListener('click', endTour);
+    window.addEventListener('resize', placeTourCard);
+
     pet.addEventListener('click', () => {
         if (current && !current.isEgg && current.mood !== 'sleeping') {
             play('happy');
@@ -216,15 +225,13 @@
         }
     });
 
-    // Every so often, a hungry or worn-out pet says so.
+    // Every so often, a hungry pet says so.
     setInterval(() => {
         if (!current || current.isEgg || current.mood === 'sleeping' || sceneRunning) {
             return;
         }
         if (current.mood === 'starving' || current.mood === 'hungry') {
-            floatIcons(FOOD_ART.meat, 1);
-        } else if (current.mood === 'exhausted' || current.energy <= 0.2) {
-            floatIcons(SWEAT_ART, 1);
+            floatIcons(MEAT_ART, 1);
         }
     }, MOOD_REACTION_EVERY_MS);
 
@@ -315,42 +322,33 @@
         if (item.potion) {
             vscode.postMessage({ type: 'drinkPotion' });
         } else {
-            vscode.postMessage({ type: 'feed', food: item.food });
+            vscode.postMessage({ type: 'feed' });
         }
     }
 
-    /** Foods are bought as they are eaten; potions are stocked first, then drunk. Rebuilt only when the set changes. */
+    /** Meat is bought as it is eaten; potions are stocked first, then drunk. The two tiles are built once. */
     function renderItems(state) {
         const grid = $('items');
-        const tiles = state.food.length + 1;
-        if (grid.children.length !== tiles) {
-            const foods = state.food.map(item => itemTile(FOOD_ART[item.kind], item.name, { food: item.kind }));
-            const potion = itemTile(POTION_ART, 'XP Potion', { potion: true });
+        if (grid.children.length === 0) {
             const buy = document.createElement('button');
             buy.type = 'button';
             buy.className = 'buy';
             buy.textContent = '+';
-            const slot = document.createElement('div');
-            slot.className = 'item-slot';
-            slot.append(potion, buy);
-            grid.replaceChildren(...foods.map(tile => {
-                const wrap = document.createElement('div');
-                wrap.className = 'item-slot';
-                wrap.appendChild(tile);
-                return wrap;
-            }), slot);
+            const slots = [[itemTile(MEAT_ART, 'Meat', { meat: true })], [itemTile(POTION_ART, 'XP Potion', { potion: true }), buy]];
+            grid.replaceChildren(...slots.map(children => {
+                const slot = document.createElement('div');
+                slot.className = 'item-slot';
+                slot.append(...children);
+                return slot;
+            }));
         }
-        const buttons = grid.querySelectorAll('.item');
-        state.food.forEach((item, i) => {
-            const button = buttons[i];
-            const affordable = state.bits >= item.price;
-            caption(button.querySelector('.badge'), [{ num: item.price }]);
-            setUsable(button, !state.isEgg && affordable);
-            const reason = state.isEgg ? 'Eggs do not eat' : affordable ? 'Click or drag onto your Digimon to buy and feed' : `Needs ${(item.price - state.bits).toLocaleString()} more bits`;
-            button.title = `${item.name}: ${item.effect}. ${item.price} bits. ${reason}.`;
-            button.setAttribute('aria-label', `Buy ${item.name} for ${item.price} bits. ${item.effect}. ${reason}.`);
-        });
-        const potion = buttons[state.food.length];
+        const [meat, potion] = grid.querySelectorAll('.item');
+        const affordable = state.bits >= state.meatPrice;
+        caption(meat.querySelector('.badge'), [{ num: state.meatPrice }]);
+        setUsable(meat, !state.isEgg && affordable);
+        const reason = state.isEgg ? 'Eggs do not eat' : affordable ? 'Click or drag onto your Digimon to buy and feed' : `Needs ${(state.meatPrice - state.bits).toLocaleString()} more bits`;
+        meat.title = `Meat: refills one heart. ${state.meatPrice} bits. ${reason}.`;
+        meat.setAttribute('aria-label', meat.title);
         caption(potion.querySelector('.badge'), ['×', { num: state.potions }]);
         setUsable(potion, state.potions > 0);
         const effect = `+${state.potionXp.toLocaleString()} XP`;
@@ -397,6 +395,11 @@
         const meter = $('egg-meter');
         element.hidden = left <= 0;
         meter.classList.toggle('on-fire', left > 0);
+        const help = left > 0
+            ? 'Coding frenzy: triple XP. Egg progress is paused until it ends.'
+            : `Coding fills this bar. A full bar gives a new egg and ${Math.round(current.frenzyMs / 60_000)} minutes of triple XP.`;
+        meter.title = help;
+        $('egg-caption').title = help;
         if (left <= 0) {
             fillMeter(meter, current.nextEgg.current / current.nextEgg.target);
             caption($('egg-caption'), ['Next egg ', { num: Math.floor(current.nextEgg.current / current.nextEgg.target * 100) }, '%']);
@@ -419,7 +422,7 @@
             button.type = 'button';
             button.className = `buddy${buddy.active ? ' active' : ''}`;
             button.dataset.id = buddy.id;
-            button.title = buddy.active ? `${buddy.name} (${buddy.stage}), active` : `Switch to ${buddy.name} (${buddy.stage})`;
+            button.title = `${buddy.active ? `${buddy.name} (${buddy.stage}), active` : `Switch to ${buddy.name} (${buddy.stage})`}. Drag to reorder.`;
             button.setAttribute('aria-pressed', String(buddy.active));
             button.draggable = true;
             const thumb = document.createElement('div');
@@ -431,7 +434,9 @@
         for (let i = state.roster.length; i < state.maxBuddies; i++) {
             const empty = document.createElement('div');
             empty.className = 'buddy empty';
-            empty.setAttribute('aria-hidden', 'true');
+            empty.title = 'Empty slot. Earn an egg to fill it.';
+            empty.setAttribute('role', 'img');
+            empty.setAttribute('aria-label', empty.title);
             slots.push(empty);
         }
         $('roster').replaceChildren(...slots);
@@ -476,6 +481,134 @@
         return button;
     }
 
+    /**
+     * Move keyboard focus only when the player is already in the panel. The tour starts by itself, often while they
+     * are typing in the editor, and must never pull their keystrokes away.
+     */
+    function focusInPanel(element) {
+        if (document.hasFocus()) {
+            element.focus({ preventScroll: true });
+        }
+    }
+
+    // First-run tour: one card at a time, each pointing at a real control. The extension decides when to offer it.
+    const TOUR_STEPS = [
+        { target: 'screen', text: 'This is your Digimon. It earns XP whenever you code, and it likes being clicked.' },
+        { target: 'care', text: 'It gets hungry while you work. With no hearts left it earns half XP, so keep it fed.' },
+        { target: 'pantry', text: 'Coding earns bits. Meat refills a heart. XP potions give a quick boost.' },
+        { target: 'party', text: 'Coding also fills the egg bar. Each egg is a new buddy, plus a burst of triple XP.' },
+        { target: 'guide-open', text: "The Guide tracks every form you have raised. That's it. Go write some code." },
+    ];
+    let tourStep = null;
+    let tourWaiting = false;
+
+    /** Start the tour, or hold it until there is a hatched buddy on screen and no evolution scene in the way. */
+    function requestTour() {
+        if (tourStep !== null) {
+            return;
+        }
+        tourWaiting = !current || current.isEgg || sceneRunning;
+        if (tourWaiting) {
+            return;
+        }
+        showGuide(false);
+        $('tour').hidden = false;
+        $('screen').inert = true;
+        $('main-view').inert = true;
+        showTourStep(0);
+    }
+
+    function showTourStep(index) {
+        document.querySelector('.tour-target')?.classList.remove('tour-target');
+        if (index >= TOUR_STEPS.length) {
+            endTour();
+            return;
+        }
+        tourStep = index;
+        const last = index === TOUR_STEPS.length - 1;
+        $(TOUR_STEPS[index].target).classList.add('tour-target');
+        $('tour-text').textContent = TOUR_STEPS[index].text;
+        caption($('tour-step'), [{ num: index + 1 }, ' of ', { num: TOUR_STEPS.length }]);
+        $('tour-next').textContent = last ? 'Done' : 'Next';
+        $('tour-skip').hidden = last;
+        $(TOUR_STEPS[index].target).scrollIntoView({ block: 'nearest' });
+        placeTourCard();
+        focusInPanel($('tour-next'));
+    }
+
+    /** Put the card under its target, or above it, or over the bottom of the view when the target fills it. */
+    function placeTourCard() {
+        if (tourStep === null) {
+            return;
+        }
+        const gap = 8;
+        const card = $('tour-card');
+        const target = $(TOUR_STEPS[tourStep].target).getBoundingClientRect();
+        const height = card.offsetHeight;
+        let top = window.innerHeight - height - gap;
+        if (target.bottom + gap + height <= window.innerHeight) {
+            top = target.bottom + gap;
+        } else if (target.top - gap - height >= 0) {
+            top = target.top - gap - height;
+        }
+        card.style.top = `${Math.max(gap, top)}px`;
+    }
+
+    function endTour() {
+        if (tourStep === null) {
+            return;
+        }
+        tourStep = null;
+        document.querySelector('.tour-target')?.classList.remove('tour-target');
+        $('tour').hidden = true;
+        $('screen').inert = false;
+        $('main-view').inert = false;
+        vscode.postMessage({ type: 'tourDone' });
+    }
+
+    /** Swap everything under the screen for the field guide, or back. */
+    function showGuide(open) {
+        if ($('guide-view').hidden === !open) {
+            return;
+        }
+        $('main-view').hidden = open;
+        $('guide-view').hidden = !open;
+        vscode.postMessage({ type: open ? 'openGuide' : 'closeGuide' });
+        focusInPanel(open ? $('guide-close') : $('guide-open'));
+    }
+
+    /** One block per line: egg to Child, then the two paths it can take, one above the other. */
+    function renderGuide(guide) {
+        caption($('guide-count'), [{ num: guide.seen }, ' of ', { num: guide.total }, ' discovered']);
+        const cell = (entry, column) => {
+            const tile = document.createElement('div');
+            tile.className = 'guide-entry';
+            tile.title = entry.seen ? `${entry.name} (${entry.stage})` : `Not discovered yet (${entry.stage})`;
+            tile.setAttribute('role', 'img');
+            tile.setAttribute('aria-label', tile.title);
+            if (column) {
+                tile.style.gridColumn = String(column);
+            }
+            const thumb = document.createElement('div');
+            // A form never raised shows only its outline, cut from the sprite and filled with the screen's ink.
+            thumb.className = `${entry.seen ? 'thumb' : 'silhouette'}${entry.isEgg ? ' egg' : ''}`;
+            thumb.style.setProperty(entry.seen ? 'background-image' : '--sprite', `url('${entry.spriteUri}')`);
+            tile.appendChild(thumb);
+            return tile;
+        };
+        $('guide-lines').replaceChildren(...guide.lines.map(line => {
+            const block = document.createElement('div');
+            block.className = 'guide-line';
+            block.append(
+                ...line.base.map(entry => cell(entry)),
+                ...line.good.map(entry => cell(entry)),
+                ...line.bad.map((entry, i) => cell(entry, line.base.length + 1 + i)),
+            );
+            return block;
+        }));
+        showThumbFrame(true);
+    }
+
     /** Roster and path previews idle between their first two frames, in step with the main pet. */
     let thumbFrame = -1;
     function showThumbFrame(force) {
@@ -494,6 +627,9 @@
         pet.style.backgroundImage = `url('${state.spriteUri}')`;
         pet.classList.toggle('egg', state.isEgg);
         pet.setAttribute('aria-label', state.name);
+        const pettable = !state.isEgg && state.mood !== 'sleeping';
+        pet.classList.toggle('pettable', pettable);
+        pet.title = pettable ? 'Click to pet' : '';
         device.classList.toggle('egg', state.isEgg);
         screen.classList.toggle('sleeping', state.mood === 'sleeping');
 
@@ -504,13 +640,12 @@
         $('name').textContent = state.name;
         $('stage').textContent = state.stage;
         $('stage').disabled = !state.canChangeForm;
-        $('stage').title = state.canChangeForm ? 'Change form' : '';
+        $('stage').title = state.canChangeForm ? 'Change form' : `${state.stage} stage. More forms unlock as it evolves.`;
 
         device.dataset.screen = state.appearance.screen;
         renderProgress(state);
 
         fillMeter($('fullness'), state.fullness);
-        fillMeter($('energy'), state.energy);
         $('age').textContent = `Age ${state.age}`;
         renderChoice(state);
         renderItems(state);
@@ -587,6 +722,9 @@
             sceneRunning = false;
             pet.style.visibility = '';
             play('happy');
+            if (tourWaiting) {
+                requestTour();
+            }
         }, 3900);
     }
 

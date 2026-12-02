@@ -20,14 +20,12 @@ export const RULES = {
         perfect: 50,
     } as Record<Exclude<Stage, 'ultimate'>, number>,
     maxFullness: 100,
-    maxEnergy: 100,
+    /** One meat refills a quarter: one heart of four. */
+    meatFullness: 25,
     /** Below this fullness the pet reads as hungry. */
     hungryBelow: 25,
     /** A full stomach lasts 80 minutes; one meat buys 20. */
     fullnessDecayPerMinute: 1.25,
-    /** Charged on base XP, so energy lasts the same hour of work whatever the multipliers. */
-    energyCostPerXp: 0.05 / 3,
-    energyRegenPerMinuteAsleep: 2,
     /** No activity for this long and the pet falls asleep. */
     sleepAfterMs: 5 * MINUTE,
     /** Time only advances while VS Code is open; longer gaps between ticks are clamped to this. */
@@ -44,9 +42,8 @@ export const RULES = {
     effortPerActivity: { edit: 1, save: 5, commit: 10, command: 3, prompt: 5, claudeWork: 2, active: 0 } as Record<ActivityKind, number>,
     /** Minimum gap between rewards of the same kind, so mashing keys, saves, or empty commits earns nothing extra. */
     cooldownMs: { edit: SECOND, save: 30 * SECOND, commit: MINUTE, command: 10 * SECOND, active: MINUTE } as Record<CooldownKind, number>,
-    /** Care penalties stack: a starving, exhausted pet earns a quarter. */
+    /** The only care penalty: a starving pet earns half. */
     starvingXpMultiplier: 0.5,
-    exhaustedXpMultiplier: 0.5,
 };
 
 export const STATE_VERSION = 1;
@@ -61,7 +58,6 @@ export interface PetState {
     readonly branch: Branch | null;
     readonly xp: number;
     readonly fullness: number;
-    readonly energy: number;
     /** Time VS Code has been open with this pet. */
     readonly ageMs: number;
     readonly bornAt: number;
@@ -112,7 +108,6 @@ export type PetEvent =
     | { kind: 'starving' }
     | { kind: 'readyToChoose' }
     | { kind: 'leveledUp'; level: number }
-    | { kind: 'exhausted' }
     | { kind: 'woke' };
 
 export interface Update {
@@ -120,15 +115,7 @@ export interface Update {
     readonly events: PetEvent[];
 }
 
-export type FoodKind = 'meat' | 'vitamin' | 'sirloin';
-
-export const FOODS: Record<FoodKind, { readonly name: string; readonly fullness: number; readonly energy: number }> = {
-    meat: { name: 'Meat', fullness: 25, energy: 0 },
-    vitamin: { name: 'Vitamin', fullness: 0, energy: 40 },
-    sirloin: { name: 'Sirloin', fullness: 100, energy: 100 },
-};
-
-export type Mood = 'sleeping' | 'starving' | 'exhausted' | 'hungry' | 'happy';
+export type Mood = 'sleeping' | 'starving' | 'hungry' | 'happy';
 
 export function createEgg(now: number,
     random: () => number = Math.random,
@@ -142,7 +129,6 @@ export function createEgg(now: number,
         branch: null,
         xp: 0,
         fullness: RULES.maxFullness,
-        energy: RULES.maxEnergy,
         ageMs: 0,
         bornAt: now,
         lastTickAt: now,
@@ -165,6 +151,11 @@ export function speciesAt(state: PetState,
     stage: Stage,
 ): string {
     return speciesFor(lineOf(state), stage, state.branch);
+}
+
+/** Every species this pet has been, from its egg to the highest stage reached. */
+export function reachedSpecies(state: PetState): string[] {
+    return STAGES.slice(0, STAGES.indexOf(state.stage) + 1).map(stage => speciesAt(state, stage));
 }
 
 /** Forms the pet can show: an egg is only an egg; after hatching, Baby I up to the highest stage reached. */
@@ -201,9 +192,6 @@ export function mood(state: PetState,
     }
     if (state.fullness <= 0) {
         return 'starving';
-    }
-    if (state.energy <= 0) {
-        return 'exhausted';
     }
     if (state.fullness < RULES.hungryBelow) {
         return 'hungry';
@@ -242,7 +230,7 @@ export function chooseBranch(state: PetState,
     return { state: next, events: [{ kind: 'evolved', from: species(state), fromStage: state.form, to: species(next), stage: 'adult' }] };
 }
 
-/** Advance real time: hunger while awake, energy recovery while asleep, evolution. */
+/** Advance real time: hunger while awake, evolution. */
 export function tick(state: PetState,
     now: number,
 ): Update {
@@ -251,17 +239,13 @@ export function tick(state: PetState,
     const events: PetEvent[] = [];
     let next: PetState = { ...state, lastTickAt: now, ageMs: state.ageMs + elapsed };
 
-    if (next.stage !== 'digitama') {
-        if (isAsleep(next, now)) {
-            // Asleep: it rests instead of getting hungry, so an idle VS Code left open never starves it.
-            next = { ...next, energy: Math.min(RULES.maxEnergy, next.energy + RULES.energyRegenPerMinuteAsleep * minutes) };
-        } else {
-            const fullness = Math.max(0, next.fullness - RULES.fullnessDecayPerMinute * minutes);
-            if (fullness <= 0 && state.fullness > 0) {
-                events.push({ kind: 'starving' });
-            }
-            next = { ...next, fullness };
+    if (next.stage !== 'digitama' && !isAsleep(next, now)) {
+        // Asleep, it does not get hungry, so an idle VS Code left open never starves it.
+        const fullness = Math.max(0, next.fullness - RULES.fullnessDecayPerMinute * minutes);
+        if (fullness <= 0 && state.fullness > 0) {
+            events.push({ kind: 'starving' });
         }
+        next = { ...next, fullness };
     }
 
     const evolution = evolve(next);
@@ -270,7 +254,7 @@ export function tick(state: PetState,
 
 /**
  * Credit coding activity, evolving immediately if it crosses a threshold. `xpMultiplier` (the frenzy) applies on top
- * of care penalties. Returns the same state object when nothing changed.
+ * of the starving penalty. Returns the same state object when nothing changed.
  */
 export function recordActivity(state: PetState,
     kind: ActivityKind,
@@ -294,46 +278,30 @@ export function recordActivity(state: PetState,
         next = { ...next, [field]: now };
     }
 
-    const baseXp = RULES.xpPerActivity[kind];
-    const xp = baseXp
-        * (state.fullness > 0 ? 1 : RULES.starvingXpMultiplier)
-        * (state.energy > 0 ? 1 : RULES.exhaustedXpMultiplier)
-        * xpMultiplier;
-    const energy = Math.max(0, state.energy - baseXp * RULES.energyCostPerXp);
-    if (energy <= 0 && state.energy > 0) {
-        events.push({ kind: 'exhausted' });
-    }
-    return afterXp(state, { ...next, xp: state.xp + xp, energy }, events);
+    const xp = RULES.xpPerActivity[kind] * (state.fullness > 0 ? 1 : RULES.starvingXpMultiplier) * xpMultiplier;
+    return afterXp(state, { ...next, xp: state.xp + xp }, events);
 }
 
-/** Grant XP outright (a potion): no care penalties, no energy cost, no cooldown. */
+/** Grant XP outright (a potion): no starving penalty, no cooldown. */
 export function gainXp(state: PetState,
     xp: number,
 ): Update {
     return afterXp(state, { ...state, xp: state.xp + xp }, []);
 }
 
-/** Eat one food. Refused (and not consumed) by eggs, or when the food would change nothing. */
-export function feed(state: PetState,
-    food: FoodKind,
-): Update {
-    const { fullness, energy } = FOODS[food];
-    const helps = (fullness > 0 && state.fullness < RULES.maxFullness) || (energy > 0 && state.energy < RULES.maxEnergy);
-    if (state.stage === 'digitama' || !helps) {
+/** Eat one meat. Refused (and not consumed) by eggs and by a pet that is already full. */
+export function feed(state: PetState): Update {
+    if (state.stage === 'digitama' || state.fullness >= RULES.maxFullness) {
         return { state, events: [{ kind: 'refused' }] };
     }
     return {
-        state: {
-            ...state,
-            fullness: Math.min(RULES.maxFullness, state.fullness + fullness),
-            energy: Math.min(RULES.maxEnergy, state.energy + energy),
-        },
+        state: { ...state, fullness: Math.min(RULES.maxFullness, state.fullness + RULES.meatFullness) },
         events: [{ kind: 'ate' }],
     };
 }
 
 /**
- * Effort an activity is worth, or 0 while on cooldown. Ignores hunger and exhaustion.
+ * Effort an activity is worth, or 0 while on cooldown. Ignores hunger.
  * Drives bits and eggs, so a starving pet can still earn its way back to food.
  */
 export function activityEffort(state: PetState,
@@ -343,13 +311,13 @@ export function activityEffort(state: PetState,
     return onCooldown(state, kind, now) ? 0 : RULES.effortPerActivity[kind];
 }
 
-const NUMBER_FIELDS = ['xp', 'fullness', 'energy', 'ageMs', 'bornAt', 'lastTickAt', 'lastActivityAt', 'lastEditXpAt'] as const;
+const NUMBER_FIELDS = ['xp', 'fullness', 'ageMs', 'bornAt', 'lastTickAt', 'lastActivityAt', 'lastEditXpAt'] as const;
 /** Added after the first release; older saves read them as never used. */
 const OPTIONAL_NUMBER_FIELDS = ['lastSaveXpAt', 'lastCommitXpAt', 'lastCommandXpAt', 'lastActiveXpAt'] as const;
 
 /**
  * Accept only a well-formed state for a line that still exists, keeping just the known fields.
- * Older saves may carry removed fields (care mistakes) or the removed Numemon branch, which reads as the dark path.
+ * Older saves may carry removed fields (care mistakes, energy) or the removed Numemon branch, which reads as the dark path.
  */
 export function parseState(raw: unknown): PetState | undefined {
     if (typeof raw !== 'object' || raw === null) {

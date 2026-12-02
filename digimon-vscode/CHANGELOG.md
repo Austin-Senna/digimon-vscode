@@ -1,5 +1,16 @@
 # Change Log
 
+## [0.1.8] - 2026-12-02
+
+- Simpler care: energy is gone. Fullness is the only thing to look after, and a starving Digimon still earns half XP.
+- Meat is the only food: 100 bits for one heart. Vitamins and sirloin are removed.
+- Hover help: every meter and control in the view says what it does.
+- First-run tour: once your egg hatches, five short steps point out the screen, hearts, items, party, and guide. **Digimon: Show Tour** replays it.
+- Field guide: **Guide**, under the party, shows every form you have raised and outlines of the ones you have not. It starts from your current party; forms on buddies released before this version are not recorded.
+- The status bar entry has a Digivice icon.
+- Your Digimon shows a pointer when you can pet it.
+- **Start Over** now also clears the field guide.
+
 ## [0.1.7] - 2026-10-30
 
 - Much faster growth, especially from your own coding: 1 XP per second of editing, 15 per save, 30 per commit, 9 per terminal command, and 15 per Claude prompt. Claude work earns 5 XP per 30 seconds per session.

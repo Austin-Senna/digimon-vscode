@@ -2,7 +2,7 @@
   "name": "digimon-buddy",
   "displayName": "Digimon Buddy",
   "description": "A V-Pet Digimon in your sidebar that grows while you and Claude Code write code.",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "publisher": "AustinSenna",
   "repository": {
     "type": "git",
@@ -55,6 +55,11 @@
       {
         "command": "digimon.crackEgg",
         "title": "Crack Egg into XP Potions",
+        "category": "Digimon"
+      },
+      {
+        "command": "digimon.showTour",
+        "title": "Show Tour",
         "category": "Digimon"
       },
       {
@@ -117,7 +122,7 @@
         "digimon.notifications": {
           "type": "boolean",
           "default": true,
-          "description": "Show notifications when your Digimon evolves, starves, or gets exhausted."
+          "description": "Show notifications when your Digimon evolves, starves, or earns an egg."
         },
         "digimon.openOnStartup": {
           "type": "boolean",
@@ -187,6 +192,15 @@
           "type": "webview"
         }
       ]
+    },
+    "icons": {
+      "digimon-digivice": {
+        "description": "Digivice",
+        "default": {
+          "fontPath": "resources/digimon-icons.woff",
+          "fontCharacter": "\\E001"
+        }
+      }
     },
     "menus": {
       "view/title": [

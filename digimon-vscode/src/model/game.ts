@@ -1,9 +1,9 @@
 import {
-    ActivityKind, FoodKind, PetEvent, PetState, activityEffort, chooseBranch, createEgg, feed, gainXp, parseState, recordActivity, setForm, tick,
+    ActivityKind, PetEvent, PetState, activityEffort, chooseBranch, createEgg, feed, gainXp, parseState, reachedSpecies, recordActivity, setForm, tick,
 } from './pet';
-import { Branch, LINES, Stage } from './species';
+import { Branch, LINES, Stage, allSpecies } from './species';
 
-export const GAME_VERSION = 7;
+export const GAME_VERSION = 8;
 
 const MINUTE = 60_000;
 
@@ -16,8 +16,7 @@ export const ROSTER = {
     /** Bits earned per point of effort. */
     bitsPerEffort: 1,
     startingBits: 300,
-    /** Sirloin refills both meters, so it costs as much as three single-stat foods. */
-    foodPrices: { meat: 100, vitamin: 100, sirloin: 300 } as Record<FoodKind, number>,
+    meatPrice: 100,
     /** Each egg earned starts a coding frenzy: pet XP is multiplied and egg progress pauses until it ends. */
     frenzyMs: 30 * MINUTE,
     frenzyXpMultiplier: 3,
@@ -30,12 +29,13 @@ export const ROSTER = {
 /**
  * Version 6 roughly tripled XP income and scaled levels, eggs, and prices up to match. Saves before it are rescaled on
  * load so every buddy keeps its level, egg progress is kept, and bits keep their buying power. Version 7 added
- * potions and the frenzy without touching the curve, so version 6 saves load unscaled.
+ * potions and the frenzy without touching the curve, so version 6 saves load unscaled. Version 8 removed energy and
+ * the foods other than meat, and added the field guide.
  */
 const V6_RESCALE = { xp: 25 / 15, effort: 5_000 / 1_500, bits: 2 };
 
-/** Food prices before version 6, which version 2 refunds are valued at. */
-const V2_FOOD_PRICES: Record<FoodKind, number> = { meat: 50, vitamin: 50, sirloin: 150 };
+/** The foods version 2 saves held in stock, at the prices before version 6 that their refunds are valued at. */
+const V2_FOOD_PRICES = { meat: 50, vitamin: 50, sirloin: 150 };
 
 export interface Buddy extends PetState {
     readonly id: string;
@@ -62,7 +62,7 @@ export interface GameState {
     readonly version: typeof GAME_VERSION;
     readonly activeId: string;
     readonly buddies: readonly Buddy[];
-    /** Money for food. Earned from effort, spent when buying food; evolution XP is never spent. */
+    /** Money for meat and potions. Earned from effort, spent when buying food; evolution XP is never spent. */
     readonly bits: number;
     /** Earned eggs waiting for the player to pick one of two lines, oldest first. */
     readonly eggOffers: readonly EggOffer[];
@@ -77,6 +77,8 @@ export interface GameState {
     readonly potions: number;
     /** When the current coding frenzy ends (epoch ms); 0 or past means none. */
     readonly frenzyUntil: number;
+    /** Field guide: every species a buddy has ever been, oldest first. Outlives the buddy that showed it. */
+    readonly seen: readonly string[];
 }
 
 export type GameEvent =
@@ -84,7 +86,7 @@ export type GameEvent =
     | { kind: 'eggOffered' }
     | { kind: 'frenzyStarted'; until: number }
     | { kind: 'eggChosen'; lineId: string }
-    | { kind: 'cannotAfford'; food: FoodKind }
+    | { kind: 'cannotAfford' }
     | { kind: 'potionBought' }
     | { kind: 'cannotAffordPotion' }
     | { kind: 'drankPotion' }
@@ -157,15 +159,13 @@ export function recordGameActivity(game: GameState,
     return { state: rewards.state, events: [...update.events, ...rewards.events] };
 }
 
-/** Buy one food and feed it to the active buddy. Nothing is charged if the buddy refuses it. */
-export function feedGame(game: GameState,
-    food: FoodKind,
-): GameUpdate {
-    const price = ROSTER.foodPrices[food];
+/** Buy one meat and feed it to the active buddy. Nothing is charged if the buddy refuses it. */
+export function feedGame(game: GameState): GameUpdate {
+    const price = ROSTER.meatPrice;
     if (game.bits < price) {
-        return { state: game, events: [{ kind: 'cannotAfford', food }] };
+        return { state: game, events: [{ kind: 'cannotAfford' }] };
     }
-    const update = feed(activeBuddy(game), food);
+    const update = feed(activeBuddy(game));
     if (update.state === activeBuddy(game)) {
         return { state: game, events: update.events };
     }
@@ -180,7 +180,7 @@ export function buyPotion(game: GameState): GameUpdate {
     return { state: { ...game, bits: game.bits - ROSTER.potionPrice, potions: game.potions + 1 }, events: [{ kind: 'potionBought' }] };
 }
 
-/** Give the active buddy one potion's XP, which ignores care penalties and the frenzy. */
+/** Give the active buddy one potion's XP, which ignores the starving penalty and the frenzy. */
 export function drinkPotion(game: GameState): GameUpdate {
     if (game.potions <= 0) {
         return { state: game, events: [{ kind: 'noPotions' }] };
@@ -278,7 +278,7 @@ export function chooseEgg(game: GameState,
     }
     const egg: Buddy = { ...createEgg(now, () => 0, [lineId]), id: `b${game.nextBuddyId}` };
     return {
-        state: { ...game, eggOffers: rest, buddies: [...game.buddies, egg], nextBuddyId: game.nextBuddyId + 1 },
+        state: withSeen({ ...game, eggOffers: rest, buddies: [...game.buddies, egg], nextBuddyId: game.nextBuddyId + 1 }),
         events: [{ kind: 'eggChosen', lineId }],
     };
 }
@@ -301,6 +301,7 @@ export function eggOffer(ownedLineIds: readonly string[],
 /**
  * Accept a well-formed game whose active buddy exists, keeping only known fields.
  * Version 2 saves held food items from milestones; they are refunded as bits at today's prices.
+ * Saves before version 8 have no field guide; it starts from what the current party has been.
  */
 export function parseGame(raw: unknown): GameState | undefined {
     if (typeof raw !== 'object' || raw === null) {
@@ -335,7 +336,7 @@ export function parseGame(raw: unknown): GameState | undefined {
     }
     // Flooring keeps levels and eggs earned: both thresholds land on whole numbers after rescaling.
     const rescale = candidate.version < 6;
-    return {
+    return withSeen({
         version: GAME_VERSION,
         activeId: candidate.activeId,
         buddies: rescale ? (buddies as Buddy[]).map(buddy => ({ ...buddy, xp: Math.floor(buddy.xp * V6_RESCALE.xp) })) : buddies as Buddy[],
@@ -348,7 +349,24 @@ export function parseGame(raw: unknown): GameState | undefined {
         potions,
         // Bookkeeping like the session map: a malformed value only ends a frenzy early.
         frenzyUntil: finite(candidate.frenzyUntil) ? candidate.frenzyUntil : 0,
-    };
+        seen: parseSeen(candidate.seen),
+    });
+}
+
+/** A record, not progress the game depends on: unknown entries are dropped, and the party fills in the rest. */
+function parseSeen(raw: unknown): string[] {
+    if (!Array.isArray(raw)) {
+        return [];
+    }
+    const known = new Set(allSpecies());
+    return [...new Set(raw.filter((name): name is string => typeof name === 'string' && known.has(name)))];
+}
+
+/** Add any species the party has been that the guide lacks. Returns the same game when there is nothing new. */
+function withSeen(game: GameState): GameState {
+    const seen = new Set(game.seen);
+    const fresh = [...new Set(game.buddies.flatMap(reachedSpecies))].filter(name => !seen.has(name));
+    return fresh.length > 0 ? { ...game, seen: [...game.seen, ...fresh] } : game;
 }
 
 /**
@@ -390,7 +408,7 @@ function pendingEggsAsOffers(save: Record<string, unknown>,
 function refundV2(save: Record<string, unknown>): { bits: unknown; eggsGranted: unknown } | undefined {
     const food = save.food as Record<string, unknown> | undefined;
     const granted = save.granted as Record<string, unknown> | undefined;
-    const kinds = Object.keys(V2_FOOD_PRICES) as FoodKind[];
+    const kinds = Object.keys(V2_FOOD_PRICES) as (keyof typeof V2_FOOD_PRICES)[];
     if (!food || !granted || !kinds.every(kind => Number.isFinite(food[kind]))) {
         return undefined;
     }
@@ -404,7 +422,7 @@ function withFirstBuddy(pet: PetState,
     now: number,
 ): GameState {
     const first: Buddy = { ...pet, id: 'b1' };
-    return {
+    return withSeen({
         version: GAME_VERSION,
         activeId: first.id,
         buddies: [first],
@@ -416,16 +434,17 @@ function withFirstBuddy(pet: PetState,
         claudeSessions: {},
         potions: 0,
         frenzyUntil: 0,
-    };
+        seen: [],
+    });
 }
 
 function replaceActive(game: GameState,
     pet: PetState,
 ): GameState {
-    return {
+    return withSeen({
         ...game,
         buddies: game.buddies.map(buddy => buddy.id === game.activeId ? { ...pet, id: buddy.id } : buddy),
-    };
+    });
 }
 
 /** Each egg milestone adds an offer of two lines, which the player picks with `chooseEgg`, and a frenzy. */
